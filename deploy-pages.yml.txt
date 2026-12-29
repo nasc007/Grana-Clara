@@ -5,6 +5,8 @@ name: Publicar no GitHub Pages
 # .github/workflows/deploy-pages.yml e ativar
 # Settings → Pages → Source: "GitHub Actions".
 # Depois disso, todo push na main republica o app.
+# Os ícones do PWA e o service worker são gerados no próprio build
+# (vite.config.ts) — nenhum passo extra é necessário no workflow.
 on:
   push:
     branches: [main]

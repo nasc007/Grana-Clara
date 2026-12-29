@@ -10,7 +10,6 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
-  ShieldCheck,
   Sun,
   SunMoon,
   UserRound,
@@ -53,6 +52,13 @@ import {
 import { Dashboard, ReportsScreen } from './reports-ui'
 import { ImportScreen } from './import-ui'
 import { GoalsSection, RecurrencesSection } from './planning-ui'
+import {
+  BackupSection,
+  GuideSection,
+  PrivacySection,
+  WelcomeInstall,
+} from './settings-ui'
+import { registerServiceWorker, type ApplyUpdate } from './pwa/register'
 import {
   ensureRecurringOccurrences,
   listGoalContributions,
@@ -231,6 +237,12 @@ export default function App() {
     financialMonthOf(todayISO(), 1),
   )
   const [txSheet, setTxSheet] = useState<'new' | Transaction | null>(null)
+  const [applyUpdate, setApplyUpdate] = useState<ApplyUpdate | null>(null)
+
+  // Etapa 6: service worker (offline) + aviso de nova versão.
+  useEffect(() => {
+    registerServiceWorker((apply) => setApplyUpdate(() => apply))
+  }, [])
 
   const refresh = useCallback(async () => {
     const all = await listProfiles()
@@ -321,6 +333,7 @@ export default function App() {
     const firstUse = profiles.length === 0
     return (
       <main className="mx-auto min-h-dvh w-full max-w-md px-5 py-10">
+        <WelcomeInstall />
         <div className="mb-8 text-center">
           <p className="text-4xl" aria-hidden>💚</p>
           <h1 className="mt-2 text-3xl font-black tracking-tight">
@@ -396,6 +409,7 @@ export default function App() {
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
+      <WelcomeInstall />
       <header className="flex items-center gap-3 px-5 pt-6 pb-2">
         <Avatar profile={active} size={40} />
         <div className="flex-1">
@@ -405,7 +419,7 @@ export default function App() {
           <p className="leading-tight font-bold">{active.name}</p>
         </div>
         <span className="rounded-full bg-[#a3e635]/20 px-3 py-1 text-xs font-bold text-[#65a30d] dark:text-[#a3e635]">
-          Etapa 5
+          v1
         </span>
       </header>
 
@@ -570,20 +584,30 @@ export default function App() {
               </div>
             </section>
 
-            <section className="gc-card p-5">
-              <h3 className="flex items-center gap-2 font-bold">
-                <ShieldCheck aria-hidden size={18} className="text-[#a3e635]" />
-                Privacidade
-              </h3>
-              <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
-                Seus dados ficam neste aparelho. Sem login, sem anúncios e sem
-                rastreamento. Backup e apagar dados chegam na Etapa 6.
-              </p>
-              <p className="mt-3 flex items-center gap-2 text-sm">
-                <ListPlus aria-hidden size={16} className="text-[#8b5cf6]" />
-                {categories.length} categorias cadastradas neste perfil.
-              </p>
-            </section>
+            <GuideSection />
+            <BackupSection
+              profile={active}
+              onRestored={async () => {
+                await refresh()
+                await loadFinance()
+              }}
+            />
+            <PrivacySection
+              profile={active}
+              onErased={async () => {
+                setActive(null)
+                setChoosing(false)
+                setTab('inicio')
+                await refresh()
+              }}
+            />
+            <p
+              className="flex items-center gap-2 px-1 text-sm"
+              style={{ color: 'var(--gc-muted)' }}
+            >
+              <ListPlus aria-hidden size={16} className="text-[#8b5cf6]" />
+              {categories.length} categorias cadastradas neste perfil.
+            </p>
           </>
         )}
       </main>
@@ -606,6 +630,32 @@ export default function App() {
           onClose={() => setTxSheet(null)}
           onSaved={loadFinance}
         />
+      )}
+
+      {applyUpdate && (
+        <div
+          role="status"
+          className="fixed inset-x-4 bottom-24 z-20 mx-auto flex max-w-md items-center gap-3 rounded-2xl p-4 shadow-xl shadow-black/30"
+          style={{ background: '#8b5cf6', color: '#ffffff' }}
+        >
+          <p className="flex-1 text-sm font-semibold">
+            Nova versão do Grana Clara disponível.
+          </p>
+          <button
+            type="button"
+            onClick={() => applyUpdate()}
+            className="rounded-xl bg-white px-4 py-2 font-bold text-[#8b5cf6]"
+          >
+            Atualizar
+          </button>
+          <button
+            type="button"
+            onClick={() => setApplyUpdate(null)}
+            className="px-1 text-sm font-semibold text-white/80"
+          >
+            Depois
+          </button>
+        </div>
       )}
 
       <nav

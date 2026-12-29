@@ -6,7 +6,7 @@ onde o dinheiro foi — com os dados guardados **no próprio aparelho**.
 PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
 [Preço Certo](https://github.com/nasc007/Preco-Certo).
 
-## Estado atual — Etapa 5 (parcelas, recorrências e metas)
+## Estado atual — v1 completa (Etapas 1–6)
 
 - ✅ Perfil local sem login/senha: criar, trocar e editar; vários perfis no
   mesmo aparelho, cada um com dados separados
@@ -79,11 +79,31 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
   vinculada é transferência (não é receita nem despesa), sem conta
   vinculada é só registro de progresso; concluir/arquivar meta
 
+- ✅ **PWA instalável e offline**: manifest com ícones gerados no build
+  (sem binário versionado), service worker próprio com precache só do app
+  shell (dados financeiros ficam no IndexedDB, nunca no cache), aviso de
+  nova versão com botão Atualizar e aviso de primeiro uso explicando
+  instalar e abrir pelo ícone da tela inicial
+- ✅ **Backup completo `.grana`** (JSON versionado): todos os perfis ou só
+  o perfil atual — perfis, contas, categorias, lançamentos, regras
+  aprendidas, histórico de importações, recorrências, metas/aportes e
+  preferências; restauração com prévia (data e contagens) e dois modos,
+  **substituir tudo** (preserva IDs e impressões digitais: reimportar
+  extrato depois não duplica) ou **importar como perfil novo** (IDs
+  remapeados, sem tocar nos existentes). O backup não é criptografado:
+  guarde em lugar seguro
+- ✅ **Privacidade e LGPD** em Mais: aviso completo datado e expansível,
+  baixar meus dados (= backup), apagar todos os dados do aparelho com
+  confirmação forte (digitar APAGAR) e guia rápido "Como começar" com
+  passos de instalação. Sem analytics, anúncios, rastreamento, cookies
+  próprios, login ou backend; extrato é lido só no aparelho e dados só
+  saem por exportação que o usuário faz
+
 ## Próximos passos (só com aprovação)
 
-| Etapa | Entrega |
-|---|---|
-| 6 | PWA instalável, offline, backup/restauração e LGPD |
+Login e sincronização entre aparelhos são apenas desenho futuro (Etapa 7
+do planejamento) e não estão implementados. Nenhuma etapa nova começa sem
+aprovação explícita.
 
 ## Rodar localmente
 
@@ -91,7 +111,8 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
 npm install
 npm run dev      # desenvolvimento
 npm test         # testes (Vitest)
-npm run build    # build de produção (base /Grana-Clara/)
+npm run build    # build de produção (base /Grana-Clara/, gera ícones + sw.js)
+npm run icons    # opcional: grava os ícones em public/icons/ (dev)
 ```
 
 ## Publicação
