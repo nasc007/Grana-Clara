@@ -159,4 +159,110 @@ describe('tela de importação', () => {
     expect(screen.getByText('PIX NUBANK EXEMPLO')).toBeTruthy()
     expect(screen.queryByText('PIX AILOS EXEMPLO')).toBeNull()
   })
+
+  it('descrição longa a revisar expande ao clicar e recolhe', async () => {
+    const profile = await createProfile({ name: 'Pessoa Exemplo' })
+    const account = await createAccount(profile.id, {
+      name: 'Nubank Exemplo',
+      type: 'checking',
+      color: '#8B5CF6',
+      icon: 'landmark',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    const now = new Date().toISOString()
+    const full =
+      'Transferência enviada pelo Pix - PESSOA EXEMPLO DA SILVA - ' +
+      '•••.123.456-•• - BANCO EXEMPLO S.A. (0001) Agência: 0001 Conta: 12345-6'
+    await db.transactions.add({
+      id: 'rev-longa',
+      profileId: profile.id,
+      type: 'expense',
+      amountCents: 62_700,
+      date: '2026-12-14',
+      accountId: account.id,
+      description: 'Transferência enviada pelo Pix',
+      originalDescription: full,
+      tags: [],
+      status: 'paid',
+      origin: 'imported',
+      needsReview: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+    const categories = await listCategories(profile.id)
+    render(
+      <ImportScreen
+        profile={profile}
+        data={{ accounts: [account], transactions: [], categories }}
+        onChanged={async () => {}}
+        onManageAccounts={() => {}}
+      />,
+    )
+
+    // Recolhida: descrição curta, detalhamento completo fora da tela.
+    const toggle = await screen.findByRole('button', {
+      name: /Transferência enviada pelo Pix/,
+    })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(full)).toBeNull()
+    expect(screen.getByText('ver detalhes')).toBeTruthy()
+
+    // Tocar expande: texto completo, sem truncar.
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    const expandedText = screen.getByText(full)
+    expect(expandedText.className).not.toContain('truncate')
+    expect(expandedText.className).toContain('break-words')
+    expect(screen.getByText('recolher')).toBeTruthy()
+
+    // Tocar de novo recolhe; controles do card seguem no lugar.
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(full)).toBeNull()
+    expect(
+      screen.getByRole('combobox', { name: /Categoria de/ }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Aplicar categoria' }),
+    ).toBeTruthy()
+  })
+
+  it('descrição longa na prévia de importação também expande', async () => {
+    const profile = await createProfile({ name: 'Pessoa Exemplo' })
+    const account = await createAccount(profile.id, {
+      name: 'Ailos Exemplo',
+      type: 'checking',
+      color: '#A3E635',
+      icon: 'landmark',
+      initialBalanceCents: 100_000,
+      initialBalanceDate: '2026-12-01',
+    })
+    const categories = await listCategories(profile.id)
+    render(
+      <ImportScreen
+        profile={profile}
+        data={{ accounts: [account], transactions: [], categories }}
+        onChanged={async () => {}}
+        onManageAccounts={() => {}}
+      />,
+    )
+    const input = screen.getByLabelText(/Arquivo do extrato/)
+    fireEvent.change(input, {
+      target: {
+        files: [new File([CSV], 'extrato-ficticio.csv', { type: 'text/csv' })],
+      },
+    })
+    await waitFor(() => expect(screen.getByText(/Prévia/)).toBeTruthy())
+
+    const toggle = screen.getByRole('button', {
+      name: /CARTAO DEBITO - SUPERMERCADO EXEMPLO/,
+    })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(
+      screen.getByText('CARTAO DEBITO - SUPERMERCADO EXEMPLO').className,
+    ).toContain('break-words')
+  })
 })

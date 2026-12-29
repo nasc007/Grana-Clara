@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   FileUp,
   History,
   Inbox,
@@ -30,6 +31,51 @@ import type { FinanceData } from './finance-ui'
 
 function signedBRL(type: 'income' | 'expense', cents: number): string {
   return `${type === 'income' ? '+' : '−'} ${formatBRL(cents)}`
+}
+
+/**
+ * Descrição de lançamento importado: recolhida fica em uma linha (truncada);
+ * tocar expande e mostra o detalhamento completo (a descrição original do
+ * extrato, quando existir), quebrando linha sem cortar. Tocar de novo recolhe.
+ */
+function ExpandableDescription({
+  text,
+  fullText,
+}: {
+  text: string
+  fullText?: string
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const full = fullText?.trim() ? fullText : text
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={() => setExpanded((current) => !current)}
+      className="block w-full min-w-0 text-left"
+    >
+      <span
+        className={
+          expanded
+            ? 'block font-semibold break-words [overflow-wrap:anywhere]'
+            : 'block truncate font-semibold'
+        }
+      >
+        {expanded ? full : text}
+      </span>
+      <span
+        className="mt-0.5 flex items-center gap-0.5 text-xs font-medium"
+        style={{ color: 'var(--gc-muted)' }}
+      >
+        {expanded ? 'recolher' : 'ver detalhes'}
+        <ChevronDown
+          aria-hidden
+          size={14}
+          className={expanded ? 'rotate-180 transition-transform' : 'transition-transform'}
+        />
+      </span>
+    </button>
+  )
 }
 
 export function ImportScreen({
@@ -334,10 +380,12 @@ export function ImportScreen({
                   .filter((l) => l.classification === 'duplicate')
                   .map((item, i) => (
                     <li key={i} className="flex justify-between gap-2">
-                      <span className="min-w-0 truncate">
-                        {formatDateBR(item.line.statementDate)} ·{' '}
-                        {item.line.description}
-                      </span>
+                      <div className="min-w-0 flex-1">
+                        <ExpandableDescription text={item.line.description} />
+                        <p className="text-xs">
+                          {formatDateBR(item.line.statementDate)}
+                        </p>
+                      </div>
                       <span className="shrink-0">
                         {signedBRL(item.line.type, item.line.amountCents)}
                       </span>
@@ -525,7 +573,7 @@ function PreviewGroup({
                   />
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{item.line.description}</p>
+                  <ExpandableDescription text={item.line.description} />
                   <p className="text-xs" style={{ color: 'var(--gc-muted)' }}>
                     {formatDateBR(item.line.date)}
                     {item.line.statementDate !== item.line.date &&
@@ -668,8 +716,11 @@ function ReviewQueue({
               style={{ borderColor: 'var(--gc-border)' }}
             >
               <div className="flex justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{tx.description}</p>
+                <div className="min-w-0 flex-1">
+                  <ExpandableDescription
+                    text={tx.description}
+                    fullText={tx.originalDescription}
+                  />
                   <p className="text-xs" style={{ color: 'var(--gc-muted)' }}>
                     {formatDateBR(tx.date)}
                   </p>
