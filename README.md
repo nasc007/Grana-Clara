@@ -12,7 +12,8 @@ PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
   mesmo aparelho, cada um com dados separados
 - ✅ Contas por perfil: corrente, poupança, cartão de crédito (fechamento,
   vencimento e limite), dinheiro e investimento — criar, editar e arquivar,
-  com saldo inicial, cor e ícone; saldo atual calculado dos lançamentos pagos
+  com saldo inicial (pode ser negativo pelo botão ±, ex.: cheque especial/
+fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
 - ✅ Lançamento rápido no botão **+**: receita, despesa e transferência entre
   contas, com valor, data, conta, categoria, descrição, tags, observação e
   situação pago/pendente (pendente fica fora do saldo até ser confirmado)

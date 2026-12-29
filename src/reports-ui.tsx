@@ -39,6 +39,7 @@ import {
   type ReportPeriodKind,
 } from './domain/reports'
 import { AccountIcon, TransactionRow, type FinanceData } from './finance-ui'
+import { MoneyTotals } from './money-ui'
 
 // ------------------------------------------------------------------ peças
 
@@ -138,7 +139,7 @@ function DeltaText({
   const Icon = deltaCents > 0 ? ArrowUpRight : deltaCents < 0 ? ArrowDownRight : Minus
   const good = deltaCents === 0 ? null : deltaCents > 0 === goodWhenUp
   return (
-    <p className="flex items-center justify-center gap-1 text-[11px] font-semibold">
+    <p className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-center text-[11px] font-semibold">
       <Icon
         aria-hidden
         size={13}
@@ -303,7 +304,7 @@ export function Dashboard({
     <>
       <section className="rounded-3xl bg-gradient-to-br from-[#8b5cf6] to-[#0b1020] p-6 text-white">
         <p className="text-sm text-white/80">Saldo total das contas</p>
-        <p className="mt-1 text-4xl font-black tracking-tight">
+        <p className="mt-1 font-black tracking-tight whitespace-nowrap tabular-nums" style={{ fontSize: 'clamp(1.75rem, 9.5vw, 2.25rem)' }}>
           {formatBRL(total)}
         </p>
         <p className="mt-1 text-xs text-white/70">
@@ -333,29 +334,13 @@ export function Dashboard({
               <ChevronRight aria-hidden size={18} />
             </button>
           </div>
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-            <div>
-              <p className="text-[11px] font-bold tracking-wide text-white/70 uppercase">
-                Entradas
-              </p>
-              <p className="font-black text-[#a3e635]">
-                {formatBRL(totals.incomeCents)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] font-bold tracking-wide text-white/70 uppercase">
-                Saídas
-              </p>
-              <p className="font-black text-[#fda4af]">
-                {formatBRL(totals.expenseCents)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] font-bold tracking-wide text-white/70 uppercase">
-                Resultado
-              </p>
-              <p className="font-black">{formatBRL(totals.resultCents)}</p>
-            </div>
+          <div className="mt-3">
+            <MoneyTotals
+              incomeCents={totals.incomeCents}
+              expenseCents={totals.expenseCents}
+              resultCents={totals.resultCents}
+              onDark
+            />
           </div>
         </div>
         <div className="mt-3 space-y-1 [&_span]:!text-white/75">
@@ -756,49 +741,11 @@ export function ReportsScreen({
       ) : (
         <>
           <section className="gc-card p-5">
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div>
-                <p
-                  className="text-[11px] font-bold tracking-wide uppercase"
-                  style={{ color: 'var(--gc-muted)' }}
-                >
-                  Entradas
-                </p>
-                <p className="font-black text-[#65a30d] dark:text-[#a3e635]">
-                  {formatBRL(summary.incomeCents)}
-                </p>
-              </div>
-              <div>
-                <p
-                  className="text-[11px] font-bold tracking-wide uppercase"
-                  style={{ color: 'var(--gc-muted)' }}
-                >
-                  Saídas
-                </p>
-                <p className="font-black text-[#e11d48] dark:text-[#fb7185]">
-                  {formatBRL(summary.expenseCents)}
-                </p>
-              </div>
-              <div>
-                <p
-                  className="text-[11px] font-bold tracking-wide uppercase"
-                  style={{ color: 'var(--gc-muted)' }}
-                >
-                  Resultado
-                </p>
-                <p
-                  className={`font-black ${
-                    summary.resultCents > 0
-                      ? 'text-[#65a30d] dark:text-[#a3e635]'
-                      : summary.resultCents < 0
-                        ? 'text-[#e11d48] dark:text-[#fb7185]'
-                        : ''
-                  }`}
-                >
-                  {formatBRL(summary.resultCents)}
-                </p>
-              </div>
-            </div>
+            <MoneyTotals
+              incomeCents={summary.incomeCents}
+              expenseCents={summary.expenseCents}
+              resultCents={summary.resultCents}
+            />
             <p
               className="mt-3 text-center text-sm"
               style={{ color: 'var(--gc-muted)' }}

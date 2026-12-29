@@ -37,6 +37,7 @@ import {
   type TransactionType,
 } from './domain/finance'
 import { formatBRL, type Category, type Profile } from './domain/profile'
+import { MoneyTotals } from './money-ui'
 import {
   createAccount,
   createCategory,
@@ -243,6 +244,18 @@ export function AccountFormSheet({
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  const balanceIsNegative = initialBalance.trim().startsWith('-')
+
+  function toggleBalanceSign() {
+    // O teclado decimal do celular não tem tecla de menos; o botão ±
+    // alterna o sinal para saldo negativo (cheque especial, fatura).
+    setInitialBalance((current) => {
+      const value = current.trim()
+      if (value.startsWith('-')) return value.slice(1) || '0,00'
+      return `-${value || '0,00'}`
+    })
+  }
+
   async function submit() {
     const balanceCents = parseMoneyToCents(initialBalance)
     if (balanceCents === null) {
@@ -250,7 +263,7 @@ export function AccountFormSheet({
       return
     }
     const limitCents = limit.trim() ? parseMoneyToCents(limit) : undefined
-    if (limit.trim() && limitCents === null) {
+    if (limit.trim() && (limitCents == null || limitCents < 0)) {
       setError('Limite do cartão inválido.')
       return
     }
@@ -381,14 +394,40 @@ export function AccountFormSheet({
           </div>
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Saldo inicial (R$)">
-            <input
-              className="gc-input"
-              value={initialBalance}
-              onChange={(event) => setInitialBalance(event.target.value)}
-              inputMode="decimal"
-              placeholder="0,00"
-            />
+          <Field
+            label="Saldo inicial (R$)"
+            hint="Negativo? Toque no ± (cheque especial, fatura)."
+          >
+            <span className="flex gap-2">
+              <button
+                type="button"
+                onClick={toggleBalanceSign}
+                aria-label="Alternar sinal do saldo inicial"
+                aria-pressed={balanceIsNegative}
+                title="Saldo negativo"
+                className="shrink-0 rounded-[0.9rem] border px-3 text-lg font-black"
+                style={{
+                  borderColor: balanceIsNegative
+                    ? '#e11d48'
+                    : 'var(--gc-border)',
+                  background: balanceIsNegative
+                    ? 'rgb(225 29 72 / 0.15)'
+                    : 'var(--gc-surface-2)',
+                  color: balanceIsNegative ? '#fb7185' : 'inherit',
+                }}
+              >
+                ±
+              </button>
+              <input
+                className="gc-input min-w-0 flex-1"
+                style={{ paddingInline: '0.6rem' }}
+                value={initialBalance}
+                onChange={(event) => setInitialBalance(event.target.value)}
+                inputMode="decimal"
+                placeholder="0,00"
+                aria-label="Saldo inicial em reais, pode ser negativo"
+              />
+            </span>
           </Field>
           <Field label="Data do saldo">
             <input
@@ -1317,31 +1356,12 @@ export function TransactionsScreen({
             <ChevronRight aria-hidden size={20} />
           </button>
         </div>
-        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-          <div>
-            <p className="text-[11px] font-bold tracking-wide uppercase" style={{ color: 'var(--gc-muted)' }}>
-              Entradas
-            </p>
-            <p className="font-black text-[#65a30d] dark:text-[#a3e635]">
-              {formatBRL(totals.incomeCents)}
-            </p>
-          </div>
-          <div>
-            <p className="text-[11px] font-bold tracking-wide uppercase" style={{ color: 'var(--gc-muted)' }}>
-              Saídas
-            </p>
-            <p className="font-black text-[#e11d48] dark:text-[#fb7185]">
-              {formatBRL(totals.expenseCents)}
-            </p>
-          </div>
-          <div>
-            <p className="text-[11px] font-bold tracking-wide uppercase" style={{ color: 'var(--gc-muted)' }}>
-              Resultado
-            </p>
-            <p className={`font-black ${moneyClass(totals.resultCents)}`}>
-              {formatBRL(totals.resultCents)}
-            </p>
-          </div>
+        <div className="mt-3">
+          <MoneyTotals
+            incomeCents={totals.incomeCents}
+            expenseCents={totals.expenseCents}
+            resultCents={totals.resultCents}
+          />
         </div>
         {(totals.pendingIncomeCents > 0 || totals.pendingExpenseCents > 0) && (
           <p className="mt-2 text-center text-xs font-semibold text-[#d97706] dark:text-[#fbbf24]">

@@ -55,6 +55,9 @@ describe('dinheiro digitado', () => {
     expect(parseMoneyToCents('1234.56')).toBe(123_456)
     expect(parseMoneyToCents('1.234')).toBe(123_400)
     expect(parseMoneyToCents('-200,00')).toBe(-20_000)
+    expect(parseMoneyToCents('-1.234,56')).toBe(-123_456)
+    expect(parseMoneyToCents('-R$ 200,00')).toBe(-20_000)
+    expect(parseMoneyToCents('R$ -200,00')).toBe(-20_000)
     expect(parseMoneyToCents('abc')).toBeNull()
     expect(parseMoneyToCents('')).toBeNull()
   })
@@ -106,6 +109,16 @@ describe('saldo da conta', () => {
     expect(accountBalanceCents(destino, [transfer])).toBe(50_000)
     expect(totalBalanceCents([origem, destino], [transfer])).toBe(100_000)
     expect(totalBalanceCents([origem, destino], [])).toBe(100_000)
+  })
+
+  it('saldo inicial negativo reflete na conta e no total', () => {
+    const negativa = account({ id: 'a', initialBalanceCents: -123_456 })
+    const positiva = account({ id: 'b', initialBalanceCents: 100_000 })
+    expect(accountBalanceCents(negativa, [])).toBe(-123_456)
+    expect(totalBalanceCents([negativa, positiva], [])).toBe(-23_456)
+    // Despesa paga aprofunda o negativo; receita pode virar o sinal.
+    const despesa = tx({ accountId: 'a', amountCents: 10_000 })
+    expect(accountBalanceCents(negativa, [despesa])).toBe(-133_456)
   })
 
   it('conta arquivada fica fora do saldo total', () => {
