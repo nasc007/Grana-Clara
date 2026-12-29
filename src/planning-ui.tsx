@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import {
   ACCOUNT_COLORS,
+  accountDisplayName,
   centsToInput,
   formatDateBR,
   parseMoneyToCents,
@@ -192,7 +193,7 @@ function RecurrenceFormSheet({
               <option value="">Escolha…</option>
               {activeAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
-                  {account.name}
+                  {accountDisplayName(account)}
                 </option>
               ))}
             </select>
@@ -319,7 +320,7 @@ export function RecurrencesSection({
                     </p>
                     <p className="text-xs" style={{ color: 'var(--gc-muted)' }}>
                       {FREQUENCY_LABELS[recurrence.frequency]} ·{' '}
-                      {account?.name ?? 'Conta'}
+                      {account ? accountDisplayName(account) : 'Conta'}
                       {recurrence.status === 'paused'
                         ? ' · pausada'
                         : recurrence.status === 'ended'
@@ -559,7 +560,7 @@ function GoalFormSheet({
             <option value="">Sem conta vinculada</option>
             {activeAccounts.map((account) => (
               <option key={account.id} value={account.id}>
-                {account.name}
+                {accountDisplayName(account)}
               </option>
             ))}
           </select>
@@ -680,7 +681,7 @@ function ContributionSheet({
               <option value="">Só registrar</option>
               {activeAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
-                  {account.name}
+                  {accountDisplayName(account)}
                 </option>
               ))}
             </select>
@@ -696,7 +697,7 @@ function ContributionSheet({
         </div>
         <p className="text-xs" style={{ color: 'var(--gc-muted)' }}>
           {linked
-            ? `O aporte vira uma transferência para ${linked.name} — move o dinheiro sem contar como gasto nem receita. Se escolher "Só registrar" ou a própria conta da meta, nenhum saldo muda.`
+            ? `O aporte vira uma transferência para ${accountDisplayName(linked)} — move o dinheiro sem contar como gasto nem receita. Se escolher "Só registrar" ou a própria conta da meta, nenhum saldo muda.`
             : 'Esta meta não tem conta vinculada: o aporte é só registro de progresso e nenhum saldo muda. Vincule uma conta ao editar a meta para o dinheiro se mover de verdade.'}
         </p>
         <Field label="Observação (opcional)">
@@ -761,7 +762,7 @@ export function GoalsSection({
             </p>
             <p className="text-xs" style={{ color: 'var(--gc-muted)' }}>
               {formatBRL(progress.savedCents)} de {formatBRL(goal.targetCents)}
-              {linked ? ` · em ${linked.name}` : ''}
+              {linked ? ` · em ${accountDisplayName(linked)}` : ''}
               {goal.deadline ? ` · até ${formatDateBR(goal.deadline)}` : ''}
             </p>
           </div>

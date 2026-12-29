@@ -27,6 +27,18 @@ export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   other: 'Outra',
 }
 
+/**
+ * Nome da conta com o tipo, para seletores e referências soltas.
+ * Conta e cartão do mesmo banco podem ter o mesmo nome ("Ailos" corrente
+ * e "Ailos" cartão); o tipo entre parênteses evita confundir os dois.
+ */
+export function accountDisplayName(account: {
+  name: string
+  type: AccountType
+}): string {
+  return `${account.name} (${ACCOUNT_TYPE_LABELS[account.type]})`
+}
+
 export interface Account {
   id: string
   profileId: string

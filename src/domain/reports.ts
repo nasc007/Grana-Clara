@@ -8,6 +8,7 @@
  */
 
 import {
+  accountDisplayName,
   financialMonthOf,
   formatDateBR,
   periodTotals,
@@ -158,7 +159,7 @@ export function accountTotals(
       const account = accounts.find((item) => item.id === accountId)
       current = {
         accountId,
-        name: account?.name ?? 'Conta removida',
+        name: account ? accountDisplayName(account) : 'Conta removida',
         color: account?.color ?? '#94A3B8',
         incomeCents: 0,
         expenseCents: 0,
@@ -391,8 +392,10 @@ export function buildReportData(input: {
   const inPeriod = transactionsInRange(input.transactions, input.range)
   const categoryName = (id?: string) =>
     input.categories.find((item) => item.id === id)?.name ?? 'Sem categoria'
-  const accountName = (id?: string) =>
-    input.accounts.find((item) => item.id === id)?.name ?? 'Conta'
+  const accountName = (id?: string) => {
+    const account = input.accounts.find((item) => item.id === id)
+    return account ? accountDisplayName(account) : 'Conta'
+  }
   return {
     profileName: input.profileName,
     summary: reportSummary(input.transactions, input.range, input.today),

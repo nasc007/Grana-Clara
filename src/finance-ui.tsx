@@ -25,6 +25,7 @@ import {
   ACCOUNT_COLORS,
   ACCOUNT_TYPE_LABELS,
   accountBalanceCents,
+  accountDisplayName,
   centsToInput,
   formatDateBR,
   parseMoneyToCents,
@@ -336,12 +337,15 @@ export function AccountFormSheet({
           <AccountIcon account={{ icon, color }} size={52} />
           <ColorPicker value={color} onChange={setColor} label="Cor da conta" />
         </div>
-        <Field label="Nome da conta">
+        <Field
+          label="Nome da conta"
+          hint="Conta e cartão do mesmo banco podem ter o mesmo nome — o tipo diferencia os dois nas listas."
+        >
           <input
             className="gc-input"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Ex.: Banco Exemplo — corrente"
+            placeholder="Ex.: Banco Exemplo"
             maxLength={50}
             autoComplete="off"
           />
@@ -547,7 +551,7 @@ export function AccountsSection({
         </p>
         <button
           type="button"
-          aria-label={`Editar ${account.name}`}
+          aria-label={`Editar ${accountDisplayName(account)}`}
           onClick={() => setEditing(account)}
           className="rounded-full p-2"
           style={{ background: 'var(--gc-surface-2)' }}
@@ -558,8 +562,8 @@ export function AccountsSection({
           type="button"
           aria-label={
             account.archived
-              ? `Reativar ${account.name}`
-              : `Arquivar ${account.name}`
+              ? `Reativar ${accountDisplayName(account)}`
+              : `Arquivar ${accountDisplayName(account)}`
           }
           onClick={() =>
             void setAccountArchived(
@@ -1136,7 +1140,7 @@ export function TransactionFormSheet({
               <option value="">Escolha…</option>
               {activeAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
-                  {account.name}
+                  {accountDisplayName(account)}
                 </option>
               ))}
             </select>
@@ -1166,7 +1170,7 @@ export function TransactionFormSheet({
                 .filter((account) => account.id !== accountId)
                 .map((account) => (
                   <option key={account.id} value={account.id}>
-                    {account.name}
+                    {accountDisplayName(account)}
                   </option>
                 ))}
             </select>
@@ -1491,8 +1495,8 @@ export function TransactionRow({
             style={{ color: 'var(--gc-muted)' }}
           >
             {tx.type === 'transfer'
-              ? `${account?.name ?? 'Conta'} → ${destination?.name ?? 'Conta'}`
-              : `${category?.name ?? 'Sem categoria'} · ${account?.name ?? 'Conta'}`}
+              ? `${account ? accountDisplayName(account) : 'Conta'} → ${destination ? accountDisplayName(destination) : 'Conta'}`
+              : `${category?.name ?? 'Sem categoria'} · ${account ? accountDisplayName(account) : 'Conta'}`}
             {tx.tags.length > 0 ? ` · ${tx.tags.map((t) => `#${t}`).join(' ')}` : ''}
             {tx.seriesId && tx.installmentNumber
               ? ` · parcela ${tx.installmentNumber}/${tx.installmentTotal}`
@@ -1682,7 +1686,7 @@ export function TransactionsScreen({
             <option value="">Conta: todas</option>
             {data.accounts.map((account) => (
               <option key={account.id} value={account.id}>
-                {account.name}
+                {accountDisplayName(account)}
               </option>
             ))}
           </select>

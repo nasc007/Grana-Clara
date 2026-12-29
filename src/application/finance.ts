@@ -101,10 +101,14 @@ export async function createAccount(
     existing.some(
       (account) =>
         !account.archived &&
+        account.type === clean.type &&
         account.name.toLowerCase() === clean.name.toLowerCase(),
     )
   ) {
-    throw new Error('Já existe uma conta com esse nome neste perfil.')
+    throw new Error(
+      'Já existe uma conta desse tipo com esse nome neste perfil. ' +
+        'O mesmo nome pode ser usado em outro tipo (ex.: conta corrente e cartão do mesmo banco).',
+    )
   }
   const now = nowISO()
   const account: Account = {
@@ -135,10 +139,14 @@ export async function updateAccount(
       (account) =>
         account.id !== accountId &&
         !account.archived &&
+        account.type === clean.type &&
         account.name.toLowerCase() === clean.name.toLowerCase(),
     )
   ) {
-    throw new Error('Já existe uma conta com esse nome neste perfil.')
+    throw new Error(
+      'Já existe uma conta desse tipo com esse nome neste perfil. ' +
+        'O mesmo nome pode ser usado em outro tipo (ex.: conta corrente e cartão do mesmo banco).',
+    )
   }
   const next: Account = {
     ...current,

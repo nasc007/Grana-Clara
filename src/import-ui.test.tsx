@@ -75,7 +75,7 @@ describe('tela de importação', () => {
     )
     expect(screen.getByText(/Saldo conferido/)).toBeTruthy()
     expect(await listTransactions(profile.id)).toHaveLength(4)
-    expect(screen.getByText(/A revisar — Ailos Exemplo \(3\)/)).toBeTruthy()
+    expect(screen.getByText(/A revisar — Ailos Exemplo \(Conta corrente\) \(3\)/)).toBeTruthy()
 
     // Reimporta o mesmo arquivo: prévia mostra tudo ignorado.
     fireEvent.change(input, { target: { files: [file] } })
@@ -140,7 +140,7 @@ describe('tela de importação', () => {
 
     // Conta inicial selecionada: só os itens dela, com contador dela.
     await waitFor(() =>
-      expect(screen.getByText(/A revisar — Ailos Exemplo \(2\)/)).toBeTruthy(),
+      expect(screen.getByText(/A revisar — Ailos Exemplo \(Conta corrente\) \(2\)/)).toBeTruthy(),
     )
     expect(screen.getByText('PIX AILOS EXEMPLO')).toBeTruthy()
     expect(screen.queryByText('PIX NUBANK EXEMPLO')).toBeNull()
@@ -153,7 +153,7 @@ describe('tela de importação', () => {
     })
     await waitFor(() =>
       expect(
-        screen.getByText(/A revisar — Nubank Exemplo \(1\)/),
+        screen.getByText(/A revisar — Nubank Exemplo \(Conta corrente\) \(1\)/),
       ).toBeTruthy(),
     )
     expect(screen.getByText('PIX NUBANK EXEMPLO')).toBeTruthy()
@@ -264,5 +264,56 @@ describe('tela de importação', () => {
     expect(
       screen.getByText('CARTAO DEBITO - SUPERMERCADO EXEMPLO').className,
     ).toContain('break-words')
+  })
+
+  it('conta e cartão com o mesmo nome aparecem diferenciados pelo tipo', async () => {
+    const profile = await createProfile({ name: 'Pessoa Exemplo' })
+    const checking = await createAccount(profile.id, {
+      name: 'Ailos Exemplo',
+      type: 'checking',
+      color: '#A3E635',
+      icon: 'landmark',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    const card = await createAccount(profile.id, {
+      name: 'Ailos Exemplo',
+      type: 'credit_card',
+      color: '#FB7185',
+      icon: 'credit-card',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    const categories = await listCategories(profile.id)
+    render(
+      <ImportScreen
+        profile={profile}
+        data={{ accounts: [checking, card], transactions: [], categories }}
+        onChanged={async () => {}}
+        onManageAccounts={() => {}}
+      />,
+    )
+    // Seletor de destino distingue as homônimas pelo tipo.
+    expect(
+      screen.getByRole('option', { name: 'Ailos Exemplo (Conta corrente)' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('option', { name: 'Ailos Exemplo (Cartão de crédito)' }),
+    ).toBeTruthy()
+    // Fila a revisar também diz de qual das duas é.
+    await waitFor(() =>
+      expect(
+        screen.getByText(/A revisar — Ailos Exemplo \(Conta corrente\) \(0\)/),
+      ).toBeTruthy(),
+    )
+    fireEvent.change(
+      screen.getByRole('combobox', { name: /Conta de destino/ }),
+      { target: { value: card.id } },
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByText(/A revisar — Ailos Exemplo \(Cartão de crédito\) \(0\)/),
+      ).toBeTruthy(),
+    )
   })
 })

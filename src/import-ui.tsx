@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import {
-  ACCOUNT_TYPE_LABELS,
+  accountDisplayName,
   formatDateBR,
   type Transaction,
 } from './domain/finance'
@@ -275,7 +275,7 @@ export function ImportScreen({
               >
                 {accounts.map((account) => (
                   <option key={account.id} value={account.id}>
-                    {account.name} ({ACCOUNT_TYPE_LABELS[account.type]})
+                    {accountDisplayName(account)}
                   </option>
                 ))}
               </select>
@@ -456,7 +456,7 @@ export function ImportScreen({
 
       <ReviewQueue
         profile={profile}
-        accountName={selectedAccount?.name}
+        accountName={selectedAccount ? accountDisplayName(selectedAccount) : undefined}
         queue={reviewQueue}
         categories={data.categories}
         onDone={async () => {
@@ -513,8 +513,12 @@ export function ImportScreen({
               >
                 <p className="font-semibold">
                   {record.bankLabel} ·{' '}
-                  {data.accounts.find((a) => a.id === record.accountId)?.name ??
-                    'conta'}
+                  {(() => {
+                    const acc = data.accounts.find(
+                      (a) => a.id === record.accountId,
+                    )
+                    return acc ? accountDisplayName(acc) : 'conta'
+                  })()}
                 </p>
                 <p style={{ color: 'var(--gc-muted)' }}>
                   {new Date(record.importedAt).toLocaleString('pt-BR')} ·{' '}

@@ -72,18 +72,95 @@ describe('contas', () => {
     expect(await listAccounts(profile.id)).toHaveLength(2)
   })
 
-  it('recusa conta com nome repetido no mesmo perfil', async () => {
-    const { profile } = await setup()
+  it('permite mesmo nome em tipos diferentes e recusa mesmo nome+tipo', async () => {
+    const { profile, account } = await setup()
+    // "Banco Exemplo" corrente já existe; cartão com o mesmo nome pode.
+    const card = await createAccount(profile.id, {
+      name: 'Banco Exemplo',
+      type: 'credit_card',
+      color: '#FB7185',
+      icon: 'credit-card',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    expect(card.name).toBe(account.name)
+    expect(card.type).toBe('credit_card')
+    // Duplicado exato (mesmo nome e mesmo tipo) continua recusado.
     await expect(
       createAccount(profile.id, {
         name: 'banco exemplo',
-        type: 'savings',
+        type: 'checking',
         color: '#A3E635',
-        icon: 'piggy-bank',
+        icon: 'landmark',
         initialBalanceCents: 0,
         initialBalanceDate: '2026-12-01',
       }),
-    ).rejects.toThrow(/já existe/i)
+    ).rejects.toThrow(/já existe uma conta desse tipo/i)
+    await expect(
+      createAccount(profile.id, {
+        name: 'BANCO EXEMPLO',
+        type: 'credit_card',
+        color: '#A3E635',
+        icon: 'credit-card',
+        initialBalanceCents: 0,
+        initialBalanceDate: '2026-12-01',
+      }),
+    ).rejects.toThrow(/já existe uma conta desse tipo/i)
+  })
+
+  it('renomeia cartão para o nome da conta corrente sem colidir', async () => {
+    const { profile } = await setup()
+    const card = await createAccount(profile.id, {
+      name: 'Cartão Banco Exemplo',
+      type: 'credit_card',
+      color: '#FB7185',
+      icon: 'credit-card',
+      initialBalanceCents: -10_000,
+      initialBalanceDate: '2026-12-01',
+    })
+    const renamed = await updateAccount(profile.id, card.id, {
+      name: 'Banco Exemplo',
+      type: 'credit_card',
+      color: '#FB7185',
+      icon: 'credit-card',
+      initialBalanceCents: -10_000,
+      initialBalanceDate: '2026-12-01',
+    })
+    expect(renamed.name).toBe('Banco Exemplo')
+    // Renomear para nome+tipo de outra conta continua recusado.
+    const savings = await createAccount(profile.id, {
+      name: 'Reserva Exemplo',
+      type: 'savings',
+      color: '#A3E635',
+      icon: 'piggy-bank',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    await expect(
+      updateAccount(profile.id, savings.id, {
+        name: 'Banco Exemplo',
+        type: 'checking',
+        color: '#A3E635',
+        icon: 'landmark',
+        initialBalanceCents: 0,
+        initialBalanceDate: '2026-12-01',
+      }),
+    ).rejects.toThrow(/já existe uma conta desse tipo/i)
+  })
+
+  it('mesmo nome+tipo em outro perfil não colide', async () => {
+    await setup()
+    const other = await createProfile({ name: 'Outra Pessoa' })
+    const account = await createAccount(other.id, {
+      name: 'Banco Exemplo',
+      type: 'checking',
+      color: '#8B5CF6',
+      icon: 'landmark',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    expect(account.profileId).toBe(other.id)
+    expect(await listAccounts(other.id)).toHaveLength(1)
   })
 })
 
