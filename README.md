@@ -16,7 +16,9 @@ PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
 fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
 - ✅ Lançamento rápido no botão **+**: receita, despesa e transferência entre
   contas, com valor, data, conta, categoria, descrição, tags, observação e
-  situação pago/pendente (pendente fica fora do saldo até ser confirmado)
+  situação pago/pendente (pendente fica fora do saldo até ser confirmado);
+  todos os campos de valor têm máscara monetária ao digitar (digitar 123456
+  mostra 1.234,56, como em app de banco)
 - ✅ Editar e excluir lançamento (com confirmação); categorias prontas +
   criar/editar/arquivar categoria
 - ✅ Lista do mês financeiro (respeita o dia de início do perfil), agrupada

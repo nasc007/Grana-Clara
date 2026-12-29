@@ -39,7 +39,7 @@ import {
   type TransactionType,
 } from './domain/finance'
 import { formatBRL, type Category, type Profile } from './domain/profile'
-import { MoneyTotals } from './money-ui'
+import { MoneyInput, MoneyTotals } from './money-ui'
 import {
   createAccount,
   createCategory,
@@ -439,14 +439,13 @@ export function AccountFormSheet({
               >
                 ±
               </button>
-              <input
+              <MoneyInput
                 className="gc-input min-w-0 flex-1"
                 style={{ paddingInline: '0.6rem' }}
                 value={initialBalance}
-                onChange={(event) => setInitialBalance(event.target.value)}
-                inputMode="decimal"
-                placeholder="0,00"
-                aria-label="Saldo inicial em reais, pode ser negativo"
+                onChange={setInitialBalance}
+                ariaLabel="Saldo inicial em reais, pode ser negativo"
+                allowNegative
               />
             </span>
           </Field>
@@ -488,12 +487,11 @@ export function AccountFormSheet({
               />
             </Field>
             <Field label="Limite (R$)">
-              <input
-                className="gc-input"
+              <MoneyInput
                 value={limit}
-                onChange={(event) => setLimit(event.target.value)}
-                inputMode="decimal"
+                onChange={setLimit}
                 placeholder="3.000,00"
+                ariaLabel="Limite do cartão em reais"
               />
             </Field>
           </div>
@@ -1119,14 +1117,12 @@ export function TransactionFormSheet({
         )}
 
         <Field label="Valor (R$)">
-          <input
+          <MoneyInput
             className="gc-input text-2xl font-black"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            inputMode="decimal"
-            placeholder="0,00"
+            onChange={setAmount}
             autoFocus={!initial}
-            aria-label="Valor em reais"
+            ariaLabel="Valor em reais"
           />
         </Field>
 

@@ -40,6 +40,7 @@ import {
   updateRecurrence,
 } from './application/planning'
 import { Field, Sheet, moneyClass, type FinanceData } from './finance-ui'
+import { MoneyInput } from './money-ui'
 
 // ------------------------------------------------------------ recorrências
 
@@ -174,13 +175,11 @@ function RecurrenceFormSheet({
           />
         </Field>
         <Field label="Valor (R$)">
-          <input
+          <MoneyInput
             className="gc-input text-2xl font-black"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            inputMode="decimal"
-            placeholder="0,00"
-            aria-label="Valor em reais"
+            onChange={setAmount}
+            ariaLabel="Valor em reais"
           />
         </Field>
         <div className="grid grid-cols-2 gap-3">
@@ -530,13 +529,11 @@ function GoalFormSheet({
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Valor alvo (R$)">
-            <input
+            <MoneyInput
               className="gc-input text-xl font-black"
               value={target}
-              onChange={(event) => setTarget(event.target.value)}
-              inputMode="decimal"
-              placeholder="0,00"
-              aria-label="Valor alvo em reais"
+              onChange={setTarget}
+              ariaLabel="Valor alvo em reais"
             />
           </Field>
           <Field label="Prazo (opcional)">
@@ -661,14 +658,12 @@ function ContributionSheet({
     >
       <div className="space-y-4">
         <Field label="Valor do aporte (R$)">
-          <input
+          <MoneyInput
             className="gc-input text-2xl font-black"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            inputMode="decimal"
-            placeholder="0,00"
+            onChange={setAmount}
             autoFocus
-            aria-label="Valor do aporte em reais"
+            ariaLabel="Valor do aporte em reais"
           />
         </Field>
         <div className="grid grid-cols-2 gap-3">
