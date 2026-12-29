@@ -59,23 +59,32 @@ export function ImportScreen({
   const [undoConfirmId, setUndoConfirmId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
+  const selectedAccount = accounts.find((account) => account.id === accountId)
+
   const refreshSideData = useCallback(async () => {
     const [imports, queue, categoryRules] = await Promise.all([
       listImports(profile.id),
-      listReviewQueue(profile.id),
+      // A fila "a revisar" é filtrada pela conta selecionada nesta tela;
+      // sem conta selecionada, ela fica vazia (a UI orienta a escolher).
+      accountId
+        ? listReviewQueue(profile.id, accountId)
+        : Promise.resolve([] as Transaction[]),
       listCategoryRules(profile.id),
     ])
     setHistory(imports)
     setReviewQueue(queue)
     setRules(categoryRules)
-  }, [profile.id])
+  }, [profile.id, accountId])
 
   useEffect(() => {
     void refreshSideData()
   }, [refreshSideData])
 
   useEffect(() => {
-    if (!accountId && accounts.length > 0) setAccountId(accounts[0].id)
+    // Mantém a seleção válida: primeira conta ativa, ou nenhuma se não houver.
+    if (!accounts.some((account) => account.id === accountId)) {
+      setAccountId(accounts[0]?.id ?? '')
+    }
   }, [accountId, accounts])
 
   async function handleFile(file: File | undefined) {
@@ -365,17 +374,16 @@ export function ImportScreen({
         </section>
       )}
 
-      {reviewQueue.length > 0 && (
-        <ReviewQueue
-          profile={profile}
-          queue={reviewQueue}
-          categories={data.categories}
-          onDone={async () => {
-            await onChanged()
-            await refreshSideData()
-          }}
-        />
-      )}
+      <ReviewQueue
+        profile={profile}
+        accountName={selectedAccount?.name}
+        queue={reviewQueue}
+        categories={data.categories}
+        onDone={async () => {
+          await onChanged()
+          await refreshSideData()
+        }}
+      />
 
       {rules.length > 0 && (
         <section className="gc-card p-5">
@@ -589,11 +597,14 @@ function PreviewGroup({
 
 function ReviewQueue({
   profile,
+  accountName,
   queue,
   categories,
   onDone,
 }: {
   profile: Profile
+  /** Conta selecionada na tela de importação; a fila é só dela. */
+  accountName?: string
   queue: Transaction[]
   categories: FinanceData['categories']
   onDone: () => Promise<void>
@@ -630,11 +641,14 @@ function ReviewQueue({
     <section className="gc-card p-5">
       <h3 className="flex items-center gap-2 font-bold">
         <Inbox aria-hidden size={18} className="text-[#f59e0b]" />
-        A revisar ({queue.length})
+        A revisar{accountName ? ` — ${accountName}` : ''} ({queue.length})
       </h3>
       <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
-        Importados sem categoria reconhecível (ex.: Pix sem contraparte).
-        Categorize um e, se quiser, o app aprende a regra para os próximos.
+        {!accountName
+          ? 'Escolha a conta de destino acima para ver os lançamentos a revisar dela. Cada conta tem a sua fila.'
+          : queue.length === 0
+            ? `Nada pendente de revisão na conta ${accountName}. Para ver a fila de outra conta, troque a conta de destino acima.`
+            : `Importados da conta ${accountName} sem categoria reconhecível (ex.: Pix sem contraparte). Categorize um e, se quiser, o app aprende a regra para os próximos.`}
       </p>
       {error && (
         <p role="alert" className="mt-2 text-sm font-medium text-[#fb7185]">

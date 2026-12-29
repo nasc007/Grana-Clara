@@ -210,6 +210,61 @@ describe('importação com deduplicação', () => {
     expect(await listReviewQueue(profile.id)).toHaveLength(1)
   })
 
+  it('fila a revisar filtra pela conta e o lote não vaza para outra conta', async () => {
+    const { profile, account } = await setup()
+    const otherAccount = await createAccount(profile.id, {
+      name: 'Nubank Exemplo',
+      type: 'checking',
+      color: '#8B5CF6',
+      icon: 'landmark',
+      initialBalanceCents: 100_000,
+      initialBalanceDate: '2026-12-01',
+    })
+    const statement = parseAilosCsv(CSV)
+    await confirmImport(
+      profile.id,
+      'extrato.csv',
+      await buildPreview(profile.id, account.id, statement),
+    )
+    await confirmImport(
+      profile.id,
+      'extrato.csv',
+      await buildPreview(profile.id, otherAccount.id, statement),
+    )
+
+    // Cada conta tem a sua fila; sem filtro, a fila do perfil soma as duas.
+    expect(await listReviewQueue(profile.id)).toHaveLength(6)
+    expect(await listReviewQueue(profile.id, account.id)).toHaveLength(3)
+    const otherQueue = await listReviewQueue(profile.id, otherAccount.id)
+    expect(otherQueue).toHaveLength(3)
+    expect(otherQueue.every((tx) => tx.accountId === otherAccount.id)).toBe(
+      true,
+    )
+
+    // Categorizar com regra aplica aos iguais só dentro da mesma conta.
+    const categories = await listCategories(profile.id)
+    const outros = categories.find(
+      (c) => c.name === 'Outros' && c.kind === 'expense',
+    )!
+    const paidPix = (await listReviewQueue(profile.id, account.id)).find(
+      (tx) => tx.type === 'expense',
+    )!
+    const applied = await categorizeReviewItem(
+      profile.id,
+      paidPix.id,
+      outros.id,
+      true,
+    )
+    expect(applied.appliedTo).toBe(2)
+    expect(await listReviewQueue(profile.id, account.id)).toHaveLength(1)
+    expect(await listReviewQueue(profile.id, otherAccount.id)).toHaveLength(3)
+
+    // Outro perfil não enxerga a fila, nem filtrando pela conta alheia.
+    const other = await createProfile({ name: 'Outra Pessoa' })
+    expect(await listReviewQueue(other.id)).toHaveLength(0)
+    expect(await listReviewQueue(other.id, account.id)).toHaveLength(0)
+  })
+
   it('separação por perfil: importar num perfil não afeta o outro', async () => {
     const { profile, account } = await setup()
     const other = await createProfile({ name: 'Outra Pessoa' })

@@ -1,5 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { db } from './infrastructure/db'
 import { createProfile, listCategories } from './application/profiles'
 import { createAccount, listTransactions } from './application/finance'
@@ -21,6 +27,8 @@ ID;Titulo;Valor;Tipo;Data;Documento;Protocolo;TipoComprovante;TipoTransacao;Comp
 ;DEBITO PIX - Pagamento Externo Pix;50,00;Debito;02/12/2026 00:00:00;;;2;34;True;2026-12-02 00:00:00
 ;DEBITO PIX - Pagamento Externo Pix;50,00;Debito;02/12/2026 00:00:00;;;2;34;True;2026-12-02 00:00:00
 `
+
+afterEach(() => cleanup())
 
 beforeEach(async () => {
   await db.transactions.clear()
@@ -67,7 +75,7 @@ describe('tela de importação', () => {
     )
     expect(screen.getByText(/Saldo conferido/)).toBeTruthy()
     expect(await listTransactions(profile.id)).toHaveLength(4)
-    expect(screen.getByText(/A revisar \(3\)/)).toBeTruthy()
+    expect(screen.getByText(/A revisar — Ailos Exemplo \(3\)/)).toBeTruthy()
 
     // Reimporta o mesmo arquivo: prévia mostra tudo ignorado.
     fireEvent.change(input, { target: { files: [file] } })
@@ -79,5 +87,76 @@ describe('tela de importação', () => {
       expect(screen.getByText(/0 lançamento\(s\) novo\(s\)/)).toBeTruthy(),
     )
     expect(await listTransactions(profile.id)).toHaveLength(4)
+  })
+
+  it('fila a revisar mostra só a conta selecionada e troca com o seletor', async () => {
+    const profile = await createProfile({ name: 'Pessoa Exemplo' })
+    const ailos = await createAccount(profile.id, {
+      name: 'Ailos Exemplo',
+      type: 'checking',
+      color: '#A3E635',
+      icon: 'landmark',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    const nubank = await createAccount(profile.id, {
+      name: 'Nubank Exemplo',
+      type: 'checking',
+      color: '#8B5CF6',
+      icon: 'landmark',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    const now = new Date().toISOString()
+    const reviewItem = (id: string, accountId: string, description: string) => ({
+      id,
+      profileId: profile.id,
+      type: 'expense' as const,
+      amountCents: 5_000,
+      date: '2026-12-02',
+      accountId,
+      description,
+      tags: [],
+      status: 'paid' as const,
+      origin: 'imported' as const,
+      needsReview: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+    await db.transactions.bulkAdd([
+      reviewItem('rev-ailos-1', ailos.id, 'PIX AILOS EXEMPLO'),
+      reviewItem('rev-ailos-2', ailos.id, 'PIX AILOS DOIS'),
+      reviewItem('rev-nubank-1', nubank.id, 'PIX NUBANK EXEMPLO'),
+    ])
+    const categories = await listCategories(profile.id)
+    render(
+      <ImportScreen
+        profile={profile}
+        data={{ accounts: [ailos, nubank], transactions: [], categories }}
+        onChanged={async () => {}}
+        onManageAccounts={() => {}}
+      />,
+    )
+
+    // Conta inicial selecionada: só os itens dela, com contador dela.
+    await waitFor(() =>
+      expect(screen.getByText(/A revisar — Ailos Exemplo \(2\)/)).toBeTruthy(),
+    )
+    expect(screen.getByText('PIX AILOS EXEMPLO')).toBeTruthy()
+    expect(screen.queryByText('PIX NUBANK EXEMPLO')).toBeNull()
+
+    // Trocar a conta no seletor troca a fila e o contador.
+    fireEvent.change(
+      screen.getByRole('combobox', { name: /Conta de destino/ }),
+      {
+      target: { value: nubank.id },
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByText(/A revisar — Nubank Exemplo \(1\)/),
+      ).toBeTruthy(),
+    )
+    expect(screen.getByText('PIX NUBANK EXEMPLO')).toBeTruthy()
+    expect(screen.queryByText('PIX AILOS EXEMPLO')).toBeNull()
   })
 })

@@ -265,11 +265,19 @@ export async function undoImport(
 
 // ------------------------------------------------- fila a revisar e regras
 
+/**
+ * Fila "a revisar" do perfil. Com `accountId`, traz só os itens daquela
+ * conta/banco — é assim que a tela de importação usa, filtrando pela conta
+ * selecionada. Sem `accountId`, traz a fila inteira do perfil.
+ */
 export async function listReviewQueue(
   profileId: string,
+  accountId?: string,
 ): Promise<Transaction[]> {
   const transactions = await listTransactions(profileId)
-  return transactions.filter((tx) => tx.needsReview)
+  return transactions.filter(
+    (tx) => tx.needsReview && (!accountId || tx.accountId === accountId),
+  )
 }
 
 export async function listCategoryRules(
@@ -325,7 +333,10 @@ export async function deleteCategoryRule(
 /**
  * Categoriza um lançamento da fila "a revisar". Se `learnRule`, salva regra
  * a partir da descrição original e aplica a mesma categoria aos outros
- * itens da fila com descrição equivalente.
+ * itens da fila com descrição equivalente — só dentro da mesma conta, para
+ * a categorização em lote respeitar o filtro da tela de importação. A regra
+ * aprendida em si continua valendo para importações futuras de qualquer
+ * conta.
  */
 export async function categorizeReviewItem(
   profileId: string,
@@ -357,7 +368,7 @@ export async function categorizeReviewItem(
     )
     if (rulePattern) {
       await saveCategoryRule(profileId, rulePattern, categoryId, tx.type)
-      const queue = await listReviewQueue(profileId)
+      const queue = await listReviewQueue(profileId, tx.accountId)
       for (const item of queue) {
         if (
           item.type === tx.type &&
