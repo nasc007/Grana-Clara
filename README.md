@@ -6,7 +6,7 @@ onde o dinheiro foi — com os dados guardados **no próprio aparelho**.
 PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
 [Preço Certo](https://github.com/nasc007/Preco-Certo).
 
-## Estado atual — Etapa 3 (dashboard e relatórios)
+## Estado atual — Etapa 4 (importação de extrato com deduplicação)
 
 - ✅ Perfil local sem login/senha: criar, trocar e editar; vários perfis no
   mesmo aparelho, cada um com dados separados
@@ -32,15 +32,27 @@ PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
   gerados no aparelho
 - ✅ Tema Claro / Escuro / Automático e paleta arrojada azul-noite `#0B1020`,
   verde-lima `#A3E635`, violeta `#8B5CF6`
-- 🚧 Importar continua tela "em construção" honesta (Etapa 4); a estrutura do
-  lançamento já guarda origem e campos de impressão digital/documento para a
-  deduplicação futura
+- ✅ Importação de extrato da Ailos/Viacredi em CSV (principal) e PDF
+  (alternativo, texto extraído no aparelho, sinal pela variação do saldo),
+  com prévia em três grupos — novos, já importados ignorados e duvidosos
+  (manual equivalente, com opção de mesclar sem duplicar)
+- ✅ Deduplicação por impressão digital + contagem de ocorrências: importar
+  o extrato do mês inteiro toda semana nunca duplica valores; transações
+  idênticas legítimas entram uma vez cada; edições do usuário em lançamento
+  importado nunca são sobrescritas
+- ✅ Categorização automática por regras genéricas e regras aprendidas
+  (trecho da descrição → categoria); Pix genérico sem contraparte cai na
+  fila "a revisar" para categorizar, com aprendizado opcional
+- ✅ Conferência de saldo pós-importação contra o saldo final do extrato
+  (divergência é avisada, nunca corrigida em silêncio) e histórico de
+  importações com desfazer (remove só o que aquela importação criou)
+- 🚧 Nubank entra quando o formato for mapeado a partir de um arquivo de
+  exemplo; a arquitetura de importadores já está pronta
 
 ## Próximos passos (só com aprovação)
 
 | Etapa | Entrega |
 |---|---|
-| 4 | Importação de extrato (Ailos CSV/PDF, Nubank) com deduplicação — importar o mesmo extrato várias vezes nunca duplica valores |
 | 5 | Parcelas, recorrências e metas |
 | 6 | PWA instalável, offline, backup/restauração e LGPD |
 

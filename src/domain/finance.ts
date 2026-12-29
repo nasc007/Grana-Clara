@@ -83,6 +83,8 @@ export interface Transaction {
   statementDate?: string
   /** Importação que criou o lançamento (para histórico/desfazer). */
   importId?: string
+  /** Importado sem categoria reconhecível: fica na fila "a revisar". */
+  needsReview?: boolean
   createdAt: string
   updatedAt: string
 }

@@ -51,6 +51,7 @@ import {
   type FinanceData,
 } from './finance-ui'
 import { Dashboard, ReportsScreen } from './reports-ui'
+import { ImportScreen } from './import-ui'
 
 type Tab = 'inicio' | 'lancamentos' | 'relatorios' | 'importar' | 'mais'
 
@@ -203,20 +204,6 @@ function ProfileForm({
         </button>
       </div>
     </form>
-  )
-}
-
-function Placeholder({ title, stage, text }: { title: string; stage: string; text: string }) {
-  return (
-    <section className="gc-card p-6 text-center">
-      <p className="text-xs font-bold tracking-widest text-[#8b5cf6] uppercase">
-        {stage}
-      </p>
-      <h2 className="mt-2 text-xl font-bold">{title}</h2>
-      <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
-        {text}
-      </p>
-    </section>
   )
 }
 
@@ -398,7 +385,7 @@ export default function App() {
           <p className="leading-tight font-bold">{active.name}</p>
         </div>
         <span className="rounded-full bg-[#a3e635]/20 px-3 py-1 text-xs font-bold text-[#65a30d] dark:text-[#a3e635]">
-          Etapa 3
+          Etapa 4
         </span>
       </header>
 
@@ -452,10 +439,11 @@ export default function App() {
         )}
 
         {tab === 'importar' && (
-          <Placeholder
-            title="Importação em construção"
-            stage="Etapa 4"
-            text="Aqui você vai importar o extrato do banco (Ailos e Nubank) com prévia e deduplicação: importar o mesmo extrato várias vezes nunca duplica valores."
+          <ImportScreen
+            profile={active}
+            data={finance}
+            onChanged={loadFinance}
+            onManageAccounts={() => setTab('mais')}
           />
         )}
 
