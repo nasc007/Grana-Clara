@@ -1,0 +1,544 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronRight,
+  FileUp,
+  Home,
+  ListPlus,
+  Moon,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Sun,
+  SunMoon,
+  UserRound,
+  Wallet,
+} from 'lucide-react'
+import {
+  AVATAR_COLORS,
+  initialsOf,
+  type Category,
+  type Profile,
+  type ThemePreference,
+} from './domain/profile'
+import {
+  createProfile,
+  getActiveProfileId,
+  listCategories,
+  listProfiles,
+  setActiveProfileId,
+  updateProfile,
+} from './application/profiles'
+import { applyTheme } from './theme'
+
+type Tab = 'inicio' | 'lancamentos' | 'importar' | 'mais'
+
+const TABS: Array<{ id: Tab; label: string; icon: typeof Home }> = [
+  { id: 'inicio', label: 'Início', icon: Home },
+  { id: 'lancamentos', label: 'Lançamentos', icon: ArrowLeftRight },
+  { id: 'importar', label: 'Importar', icon: FileUp },
+  { id: 'mais', label: 'Mais', icon: MoreHorizontal },
+]
+
+function Avatar({ profile, size = 44 }: { profile: Profile; size?: number }) {
+  return (
+    <span
+      aria-hidden
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-bold text-[#0b1020]"
+      style={{
+        width: size,
+        height: size,
+        background: profile.avatarColor,
+        fontSize: size * 0.38,
+      }}
+    >
+      {initialsOf(profile.name)}
+    </span>
+  )
+}
+
+function ProfileForm({
+  initial,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: {
+  initial?: Profile
+  submitLabel: string
+  onSubmit: (input: {
+    name: string
+    avatarColor: string
+    monthStartDay: number
+  }) => Promise<void>
+  onCancel?: () => void
+}) {
+  const [name, setName] = useState(initial?.name ?? '')
+  const [color, setColor] = useState<string>(
+    initial?.avatarColor ?? AVATAR_COLORS[0],
+  )
+  const [monthStartDay, setMonthStartDay] = useState(
+    initial?.monthStartDay ?? 1,
+  )
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!name.trim()) {
+      setError('Informe um nome para o perfil.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      await onSubmit({ name, avatarColor: color, monthStartDay })
+    } catch {
+      setError('Não foi possível salvar. Tente de novo.')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div className="flex items-center gap-3">
+        <span
+          aria-hidden
+          className="inline-flex h-14 w-14 items-center justify-center rounded-full text-xl font-bold text-[#0b1020]"
+          style={{ background: color }}
+        >
+          {initialsOf(name || '?')}
+        </span>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Cor do avatar">
+          {AVATAR_COLORS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={color === option}
+              aria-label={`Cor ${option}`}
+              onClick={() => setColor(option)}
+              className="h-9 w-9 rounded-full border-2"
+              style={{
+                background: option,
+                borderColor:
+                  color === option ? 'var(--gc-text)' : 'transparent',
+              }}
+            />
+          ))}
+        </div>
+      </div>
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium">Nome do perfil</span>
+        <input
+          className="gc-input"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Ex.: Maria"
+          autoComplete="off"
+          maxLength={40}
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-sm font-medium">
+          Dia em que começa seu mês financeiro
+        </span>
+        <input
+          className="gc-input"
+          type="number"
+          min={1}
+          max={28}
+          value={monthStartDay}
+          onChange={(event) =>
+            setMonthStartDay(Number(event.target.value) || 1)
+          }
+        />
+        <span className="mt-1 block text-xs" style={{ color: 'var(--gc-muted)' }}>
+          Pode ser o dia 1 ou o dia do salário. Moeda: Real (R$).
+        </span>
+      </label>
+      {error && (
+        <p role="alert" className="text-sm font-medium text-[#fb7185]">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2">
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="flex-1 rounded-2xl border px-4 py-3 font-semibold"
+            style={{ borderColor: 'var(--gc-border)' }}
+          >
+            Cancelar
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={saving}
+          className="flex-1 rounded-2xl bg-[#8b5cf6] px-4 py-3 font-bold text-white disabled:opacity-60"
+        >
+          {saving ? 'Salvando…' : submitLabel}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function Placeholder({ title, stage, text }: { title: string; stage: string; text: string }) {
+  return (
+    <section className="gc-card p-6 text-center">
+      <p className="text-xs font-bold tracking-widest text-[#8b5cf6] uppercase">
+        {stage}
+      </p>
+      <h2 className="mt-2 text-xl font-bold">{title}</h2>
+      <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
+        {text}
+      </p>
+    </section>
+  )
+}
+
+export default function App() {
+  const [profiles, setProfiles] = useState<Profile[] | null>(null)
+  const [active, setActive] = useState<Profile | null>(null)
+  const [choosing, setChoosing] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [tab, setTab] = useState<Tab>('inicio')
+  const [categories, setCategories] = useState<Category[]>([])
+
+  const refresh = useCallback(async () => {
+    const all = await listProfiles()
+    setProfiles(all)
+    const activeId = getActiveProfileId()
+    const found = all.find((profile) => profile.id === activeId) ?? null
+    setActive(found)
+    if (found) applyTheme(found.theme)
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  useEffect(() => {
+    if (!active) return
+    void listCategories(active.id).then(setCategories)
+  }, [active])
+
+  useEffect(() => {
+    if (!active || active.theme !== 'auto') return
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const listener = () => applyTheme('auto')
+    media.addEventListener('change', listener)
+    return () => media.removeEventListener('change', listener)
+  }, [active])
+
+  function choose(profile: Profile) {
+    setActiveProfileId(profile.id)
+    setActive(profile)
+    applyTheme(profile.theme)
+    setChoosing(false)
+    setTab('inicio')
+  }
+
+  async function changeTheme(theme: ThemePreference) {
+    if (!active) return
+    const updated = await updateProfile(active.id, { theme })
+    setActive(updated)
+    setProfiles((current) =>
+      current?.map((profile) => (profile.id === updated.id ? updated : profile)) ?? null,
+    )
+    applyTheme(theme)
+  }
+
+  if (profiles === null) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-md items-center justify-center p-6">
+        <p style={{ color: 'var(--gc-muted)' }}>Carregando o Grana Clara…</p>
+      </main>
+    )
+  }
+
+  if (!active || choosing) {
+    const firstUse = profiles.length === 0
+    return (
+      <main className="mx-auto min-h-dvh w-full max-w-md px-5 py-10">
+        <div className="mb-8 text-center">
+          <p className="text-4xl" aria-hidden>💚</p>
+          <h1 className="mt-2 text-3xl font-black tracking-tight">
+            Grana <span className="text-[#a3e635]">Clara</span>
+          </h1>
+          <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
+            Seu dinheiro, claro — com os dados guardados só neste aparelho.
+          </p>
+        </div>
+
+        {creating || firstUse ? (
+          <section className="gc-card p-5">
+            <h2 className="mb-1 text-lg font-bold">
+              {firstUse ? 'Crie seu perfil' : 'Novo perfil'}
+            </h2>
+            <p className="mb-4 text-sm" style={{ color: 'var(--gc-muted)' }}>
+              Sem login e sem senha: o perfil só organiza seus dados neste
+              aparelho. A proteção é o bloqueio de tela do seu celular.
+            </p>
+            <ProfileForm
+              submitLabel="Criar perfil"
+              onCancel={firstUse ? undefined : () => setCreating(false)}
+              onSubmit={async (input) => {
+                const profile = await createProfile(input)
+                setCreating(false)
+                await refresh()
+                choose(profile)
+              }}
+            />
+          </section>
+        ) : (
+          <section className="space-y-3">
+            <h2 className="text-lg font-bold">Quem vai usar agora?</h2>
+            {profiles.map((profile) => (
+              <button
+                key={profile.id}
+                type="button"
+                onClick={() => choose(profile)}
+                className="gc-card flex w-full items-center gap-3 p-4 text-left"
+              >
+                <Avatar profile={profile} />
+                <span className="flex-1">
+                  <span className="block font-bold">{profile.name}</span>
+                  <span className="block text-xs" style={{ color: 'var(--gc-muted)' }}>
+                    Mês financeiro a partir do dia {profile.monthStartDay} · R$
+                  </span>
+                </span>
+                <ChevronRight aria-hidden size={20} />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-4 font-semibold"
+              style={{ borderColor: 'var(--gc-border)' }}
+            >
+              <Plus aria-hidden size={20} /> Criar outro perfil
+            </button>
+            {active && (
+              <button
+                type="button"
+                onClick={() => setChoosing(false)}
+                className="w-full py-2 text-sm font-semibold text-[#8b5cf6]"
+              >
+                Voltar para {active.name}
+              </button>
+            )}
+          </section>
+        )}
+      </main>
+    )
+  }
+
+  return (
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col">
+      <header className="flex items-center gap-3 px-5 pt-6 pb-2">
+        <Avatar profile={active} size={40} />
+        <div className="flex-1">
+          <p className="text-xs" style={{ color: 'var(--gc-muted)' }}>
+            Olá,
+          </p>
+          <p className="leading-tight font-bold">{active.name}</p>
+        </div>
+        <span className="rounded-full bg-[#a3e635]/20 px-3 py-1 text-xs font-bold text-[#65a30d] dark:text-[#a3e635]">
+          Etapa 1
+        </span>
+      </header>
+
+      <main className="flex-1 space-y-4 px-5 py-4 pb-28">
+        {tab === 'inicio' && (
+          <>
+            <section className="rounded-3xl bg-gradient-to-br from-[#8b5cf6] to-[#0b1020] p-6 text-white">
+              <p className="text-sm text-white/80">Bem-vindo ao Grana Clara</p>
+              <h2 className="mt-1 text-2xl font-black">
+                Quanto entrou, quanto saiu e para onde foi.
+              </h2>
+              <p className="mt-2 text-sm text-white/80">
+                Esta é a base do app: seu perfil e suas categorias já estão
+                prontos neste aparelho.
+              </p>
+            </section>
+            <section className="gc-card p-5">
+              <h3 className="font-bold">Primeiros passos</h3>
+              <ol className="mt-3 space-y-3 text-sm">
+                <li className="flex gap-3">
+                  <Check aria-hidden className="mt-0.5 shrink-0 text-[#a3e635]" size={18} />
+                  <span><strong>Perfil criado</strong> — dados separados por pessoa, sem login.</span>
+                </li>
+                <li className="flex gap-3">
+                  <Wallet aria-hidden className="mt-0.5 shrink-0 text-[#8b5cf6]" size={18} />
+                  <span><strong>Contas e lançamentos</strong> chegam na Etapa 2.</span>
+                </li>
+                <li className="flex gap-3">
+                  <FileUp aria-hidden className="mt-0.5 shrink-0 text-[#fbbf24]" size={18} />
+                  <span><strong>Importar extrato do banco</strong> chega na Etapa 4, sem duplicar valores.</span>
+                </li>
+              </ol>
+            </section>
+            <section className="gc-card p-5">
+              <h3 className="font-bold">Categorias prontas</h3>
+              <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
+                {categories.length} categorias já cadastradas para o seu perfil.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {categories.slice(0, 8).map((category) => (
+                  <span
+                    key={category.id}
+                    className="rounded-full px-3 py-1 text-xs font-semibold"
+                    style={{ background: `${category.color}33` }}
+                  >
+                    {category.name}
+                  </span>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+
+        {tab === 'lancamentos' && (
+          <Placeholder
+            title="Lançamentos em construção"
+            stage="Etapa 2"
+            text="Aqui você vai lançar receitas e despesas em poucos toques, com contas, categorias e busca. Nenhum valor de exemplo é mostrado como se fosse real."
+          />
+        )}
+
+        {tab === 'importar' && (
+          <Placeholder
+            title="Importação em construção"
+            stage="Etapa 4"
+            text="Aqui você vai importar o extrato do banco (Ailos e Nubank) com prévia e deduplicação: importar o mesmo extrato várias vezes nunca duplica valores."
+          />
+        )}
+
+        {tab === 'mais' && (
+          <>
+            <section className="gc-card p-5">
+              <div className="flex items-center gap-3">
+                <Avatar profile={active} size={52} />
+                <div className="flex-1">
+                  <p className="font-bold">{active.name}</p>
+                  <p className="text-xs" style={{ color: 'var(--gc-muted)' }}>
+                    Perfil local · Real (R$) · mês a partir do dia {active.monthStartDay}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditing((value) => !value)}
+                  className="rounded-full p-2"
+                  aria-label="Editar perfil"
+                  style={{ background: 'var(--gc-surface-2)' }}
+                >
+                  <Pencil aria-hidden size={18} />
+                </button>
+              </div>
+              {editing && (
+                <div className="mt-4">
+                  <ProfileForm
+                    initial={active}
+                    submitLabel="Salvar perfil"
+                    onCancel={() => setEditing(false)}
+                    onSubmit={async (input) => {
+                      const updated = await updateProfile(active.id, input)
+                      setActive(updated)
+                      setEditing(false)
+                      await refresh()
+                    }}
+                  />
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setChoosing(true)}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border px-4 py-3 font-semibold"
+                style={{ borderColor: 'var(--gc-border)' }}
+              >
+                <UserRound aria-hidden size={18} /> Trocar de perfil
+              </button>
+            </section>
+
+            <section className="gc-card p-5">
+              <h3 className="font-bold">Aparência</h3>
+              <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Tema">
+                {(
+                  [
+                    { id: 'light', label: 'Claro', icon: Sun },
+                    { id: 'dark', label: 'Escuro', icon: Moon },
+                    { id: 'auto', label: 'Automático', icon: SunMoon },
+                  ] as const
+                ).map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active.theme === id}
+                    onClick={() => void changeTheme(id)}
+                    className="flex flex-col items-center gap-1 rounded-2xl border px-2 py-3 text-sm font-semibold"
+                    style={{
+                      borderColor:
+                        active.theme === id ? '#8b5cf6' : 'var(--gc-border)',
+                      background:
+                        active.theme === id
+                          ? 'rgb(139 92 246 / 0.15)'
+                          : 'transparent',
+                    }}
+                  >
+                    <Icon aria-hidden size={20} />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="gc-card p-5">
+              <h3 className="flex items-center gap-2 font-bold">
+                <ShieldCheck aria-hidden size={18} className="text-[#a3e635]" />
+                Privacidade
+              </h3>
+              <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
+                Seus dados ficam neste aparelho. Sem login, sem anúncios e sem
+                rastreamento. Backup e apagar dados chegam na Etapa 6.
+              </p>
+              <p className="mt-3 flex items-center gap-2 text-sm">
+                <ListPlus aria-hidden size={16} className="text-[#8b5cf6]" />
+                {categories.length} categorias cadastradas neste perfil.
+              </p>
+            </section>
+          </>
+        )}
+      </main>
+
+      <nav
+        aria-label="Navegação principal"
+        className="fixed inset-x-0 bottom-0 z-10 border-t pb-[env(safe-area-inset-bottom)]"
+        style={{ background: 'var(--gc-surface)', borderColor: 'var(--gc-border)' }}
+      >
+        <div className="mx-auto grid max-w-md grid-cols-4">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={tab === id ? 'page' : undefined}
+              onClick={() => setTab(id)}
+              className="flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-semibold"
+              style={{
+                color: tab === id ? '#8b5cf6' : 'var(--gc-muted)',
+              }}
+            >
+              <Icon aria-hidden size={22} />
+              {label}
+            </button>
+          ))}
+        </div>
+      </nav>
+    </div>
+  )
+}

@@ -1,0 +1,63 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-night: #0b1020;
+  --color-lime-brand: #a3e635;
+  --color-violet-brand: #8b5cf6;
+  --color-coral-brand: #fb7185;
+  --color-amber-brand: #fbbf24;
+  --color-surface-light: #f7f8fc;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+:root,
+:root[data-theme='light'] {
+  --gc-bg: #f7f8fc;
+  --gc-surface: #ffffff;
+  --gc-surface-2: #eceef6;
+  --gc-text: #141a2e;
+  --gc-muted: #5b6378;
+  --gc-border: #dde1ee;
+}
+
+:root[data-theme='dark'] {
+  --gc-bg: #0b1020;
+  --gc-surface: #151b31;
+  --gc-surface-2: #1e2747;
+  --gc-text: #f2f4fb;
+  --gc-muted: #a3abc4;
+  --gc-border: #2a3357;
+}
+
+html {
+  background: var(--gc-bg);
+}
+
+body {
+  margin: 0;
+  background: var(--gc-bg);
+  color: var(--gc-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.gc-card {
+  background: var(--gc-surface);
+  border: 1px solid var(--gc-border);
+  border-radius: 1.25rem;
+}
+
+.gc-input {
+  width: 100%;
+  border-radius: 0.9rem;
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-2);
+  color: var(--gc-text);
+  padding: 0.8rem 1rem;
+  font-size: 1rem;
+  outline: none;
+}
+.gc-input:focus {
+  border-color: var(--color-violet-brand);
+  box-shadow: 0 0 0 3px rgb(139 92 246 / 0.25);
+}
