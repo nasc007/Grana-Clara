@@ -124,11 +124,18 @@ export function MoneyTotals({
   incomeCents,
   expenseCents,
   resultCents,
+  resultLabel = 'Resultado do mês',
   onDark = false,
 }: {
   incomeCents: number
   expenseCents: number
   resultCents: number
+  /**
+   * "Resultado do mês" deixa claro que é entradas − saídas do período,
+   * não o saldo das contas. Relatórios de outro período usam
+   * "Resultado do período".
+   */
+  resultLabel?: string
   /** true quando o cartão tem fundo escuro/colorido (dashboard). */
   onDark?: boolean
 }) {
@@ -190,7 +197,7 @@ export function MoneyTotals({
           className={`text-[11px] font-bold tracking-wide uppercase ${labelClass}`}
           style={labelStyle}
         >
-          Resultado
+          {resultLabel}
         </p>
         <p
           className={`font-black whitespace-nowrap tabular-nums ${resultClass}`}

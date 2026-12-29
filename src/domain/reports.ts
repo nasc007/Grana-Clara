@@ -438,7 +438,7 @@ export function reportToCsv(report: ReportData): string {
   push('Período', summary.range.label)
   push('Entradas (pagas)', csvMoney(summary.incomeCents))
   push('Saídas (pagas)', csvMoney(summary.expenseCents))
-  push('Resultado', csvMoney(summary.resultCents))
+  push('Resultado do período', csvMoney(summary.resultCents))
   push('Média diária de despesas', csvMoney(summary.dailyAverageExpenseCents))
   push('Pendente a receber', csvMoney(summary.pendingIncomeCents))
   push('Pendente a pagar', csvMoney(summary.pendingExpenseCents))
@@ -544,7 +544,7 @@ export function reportToHtml(report: ReportData): string {
 <div class="cards">
   <div class="card">Entradas<b>${formatBRL(summary.incomeCents)}</b></div>
   <div class="card">Saídas<b>${formatBRL(summary.expenseCents)}</b></div>
-  <div class="card">Resultado<b>${formatBRL(summary.resultCents)}</b></div>
+  <div class="card">Resultado do período<b>${formatBRL(summary.resultCents)}</b></div>
   <div class="card">Média diária de despesas<b>${formatBRL(summary.dailyAverageExpenseCents)}</b></div>
 </div>
 <p class="muted">Pendentes fora dos totais: ${formatBRL(summary.pendingIncomeCents)} a receber · ${formatBRL(summary.pendingExpenseCents)} a pagar. Transferências entre contas não entram em entradas/saídas.</p>

@@ -16,6 +16,7 @@ import {
   ACCOUNT_TYPE_LABELS,
   accountBalanceCents,
   formatDateBR,
+  monthReconciliation,
   periodTotals,
   shiftFinancialMonth,
   todayISO,
@@ -169,6 +170,39 @@ function DeltaText({
   )
 }
 
+/** Valor com sinal explícito para somar na reconciliação: +R$ x / −R$ x. */
+function signedBRL(cents: number): string {
+  return cents > 0 ? `+${formatBRL(cents)}` : formatBRL(cents)
+}
+
+function ReconciliationRow({
+  label,
+  cents,
+  signed = false,
+  strong = false,
+}: {
+  label: string
+  cents: number
+  signed?: boolean
+  strong?: boolean
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <p
+        className={`min-w-0 text-xs ${strong ? 'font-black text-white' : 'text-white/75'}`}
+      >
+        {label}
+      </p>
+      <p
+        className={`whitespace-nowrap tabular-nums ${strong ? 'font-black text-white' : 'font-bold text-white/90'}`}
+        style={{ fontSize: 'clamp(0.8125rem, 4vw, 0.9375rem)' }}
+      >
+        {signed ? signedBRL(cents) : formatBRL(cents)}
+      </p>
+    </div>
+  )
+}
+
 /** Evolução acumulada do mês: linhas de entradas e saídas em SVG próprio. */
 function CumulativeChart({
   data,
@@ -313,6 +347,12 @@ export function Dashboard({
   )
   const projected =
     total + monthPending.pendingIncomeCents - monthPending.pendingExpenseCents
+  const reconciliation = monthReconciliation(
+    profile.id,
+    data.accounts,
+    data.transactions,
+    month,
+  )
   const activeGoals = (data.goals ?? []).filter(
     (goal) => goal.status === 'active',
   )
@@ -320,7 +360,7 @@ export function Dashboard({
   return (
     <>
       <section className="rounded-3xl bg-gradient-to-br from-[#8b5cf6] to-[#0b1020] p-6 text-white">
-        <p className="text-sm text-white/80">Saldo total das contas</p>
+        <p className="text-sm text-white/80">Saldo total das contas hoje</p>
         <p className="mt-1 font-black tracking-tight whitespace-nowrap tabular-nums" style={{ fontSize: 'clamp(1.75rem, 9.5vw, 2.25rem)' }}>
           {formatBRL(total)}
         </p>
@@ -358,6 +398,44 @@ export function Dashboard({
               resultCents={totals.resultCents}
               onDark
             />
+          </div>
+          <div
+            className="mt-3 space-y-1.5 border-t pt-3"
+            style={{ borderColor: 'rgb(255 255 255 / 0.2)' }}
+            aria-label={`Reconciliação de ${month.label}: saldo no começo do mês, resultado do mês e saldo no fim do mês`}
+          >
+            <ReconciliationRow
+              label="Saldo no começo do mês"
+              cents={reconciliation.openingBalanceCents}
+            />
+            <ReconciliationRow
+              label="Resultado do mês"
+              cents={reconciliation.resultCents}
+              signed
+            />
+            {reconciliation.otherMovementsCents !== 0 && (
+              <>
+                <ReconciliationRow
+                  label="Outros movimentos"
+                  cents={reconciliation.otherMovementsCents}
+                  signed
+                />
+                <p className="text-[11px] text-white/60">
+                  Saldo inicial de conta que entrou no mês ou ajuste fora de
+                  entradas e saídas.
+                </p>
+              </>
+            )}
+            <div
+              className="border-t pt-1.5"
+              style={{ borderColor: 'rgb(255 255 255 / 0.2)' }}
+            >
+              <ReconciliationRow
+                label="= Saldo no fim do mês"
+                cents={reconciliation.closingBalanceCents}
+                strong
+              />
+            </div>
           </div>
         </div>
         <div className="mt-3 space-y-1 [&_span]:!text-white/75">
@@ -850,6 +928,11 @@ export function ReportsScreen({
               incomeCents={summary.incomeCents}
               expenseCents={summary.expenseCents}
               resultCents={summary.resultCents}
+              resultLabel={
+                period === 'month'
+                  ? 'Resultado do mês'
+                  : 'Resultado do período'
+              }
             />
             <p
               className="mt-3 text-center text-sm"

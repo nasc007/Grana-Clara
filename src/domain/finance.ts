@@ -336,3 +336,102 @@ export function inPeriod(
 ): boolean {
   return tx.date >= month.start && tx.date < month.endExclusive
 }
+
+export interface MonthReconciliation {
+  /** Saldo total (contas ativas do perfil) no começo do mês exibido. */
+  openingBalanceCents: number
+  /** Entradas − saídas pagas do mês (sem transferência/pagamento de fatura). */
+  resultCents: number
+  /**
+   * O que mexeu no saldo sem ser entrada/saída do mês: saldo inicial de
+   * conta que entrou no meio do mês, lançamento anterior à data do saldo
+   * inicial, pagamento de fatura de um lado só etc. Zero no caso comum.
+   */
+  otherMovementsCents: number
+  /** Saldo total no fim do mês exibido. */
+  closingBalanceCents: number
+}
+
+/**
+ * Saldo total das contas ativas do perfil "antes de" `cutoff` (exclusive):
+ * saldo inicial das contas cuja data de referência já chegou + lançamentos
+ * pagos com data anterior ao corte (e não anteriores ao saldo inicial,
+ * como em `accountBalanceCents`).
+ *
+ * `includeInitialOnCutoff` distingue os dois cortes da reconciliação:
+ * no começo do mês, saldo inicial datado do primeiro dia já é o saldo de
+ * abertura; no fim do mês, saldo inicial datado do primeiro dia do mês
+ * seguinte ainda não entrou.
+ */
+function totalBalanceBeforeCents(
+  profileId: string,
+  accounts: Account[],
+  transactions: Transaction[],
+  cutoff: string,
+  includeInitialOnCutoff: boolean,
+): number {
+  let total = 0
+  for (const account of accounts) {
+    if (account.profileId !== profileId || account.archived) continue
+    const initialArrived = includeInitialOnCutoff
+      ? account.initialBalanceDate <= cutoff
+      : account.initialBalanceDate < cutoff
+    if (!initialArrived) continue
+    total += account.initialBalanceCents
+    for (const tx of transactions) {
+      if (tx.profileId !== profileId || tx.status !== 'paid') continue
+      if (tx.date < account.initialBalanceDate || tx.date >= cutoff) continue
+      if (tx.type === 'income' && tx.accountId === account.id) {
+        total += tx.amountCents
+      } else if (tx.type === 'expense' && tx.accountId === account.id) {
+        total -= tx.amountCents
+      } else if (tx.type === 'transfer') {
+        if (tx.accountId === account.id) total -= tx.amountCents
+        if (tx.destinationAccountId === account.id) total += tx.amountCents
+      }
+    }
+  }
+  return total
+}
+
+/**
+ * Reconciliação do mês exibido no dashboard, para a conta fechar na tela:
+ * saldo no começo do mês + resultado do mês + outros movimentos =
+ * saldo no fim do mês. Abertura e fechamento vêm dos dados reais
+ * (saldos iniciais + pagos até cada corte), nunca de "saldo atual −
+ * resultado". Transferência interna e pagamento de fatura com os dois
+ * lados registrados têm efeito líquido zero e caem em "outros" = 0.
+ */
+export function monthReconciliation(
+  profileId: string,
+  accounts: Account[],
+  transactions: Transaction[],
+  month: FinancialMonth,
+): MonthReconciliation {
+  const openingBalanceCents = totalBalanceBeforeCents(
+    profileId,
+    accounts,
+    transactions,
+    month.start,
+    true,
+  )
+  const closingBalanceCents = totalBalanceBeforeCents(
+    profileId,
+    accounts,
+    transactions,
+    month.endExclusive,
+    false,
+  )
+  const resultCents = periodTotals(
+    transactions.filter(
+      (tx) => tx.profileId === profileId && inPeriod(tx, month),
+    ),
+  ).resultCents
+  return {
+    openingBalanceCents,
+    resultCents,
+    otherMovementsCents:
+      closingBalanceCents - openingBalanceCents - resultCents,
+    closingBalanceCents,
+  }
+}

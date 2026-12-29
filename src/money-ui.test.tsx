@@ -58,7 +58,7 @@ describe('totais sem sobreposição', () => {
     const grid = container.firstElementChild
     expect(grid?.className).toContain('grid-cols-2')
     expect(grid?.className).not.toContain('grid-cols-3')
-    const resultado = screen.getByText('Resultado').parentElement
+    const resultado = screen.getByText('Resultado do mês').parentElement
     expect(resultado?.className).toContain('col-span-2')
   })
 
@@ -266,5 +266,75 @@ describe('máscara monetária ao digitar', () => {
     })
     const [goal] = await listGoals(profile.id)
     expect(goal.targetCents).toBe(500_000)
+  })
+})
+
+describe('reconciliação no cartão do dashboard', () => {
+  it('mostra começo do mês + resultado = fim do mês, com saldo de hoje no topo', async () => {
+    const { Dashboard } = await import('./reports-ui')
+    const { financialMonthOf } = await import('./domain/finance')
+    const profile = {
+      id: 'perfil-1',
+      name: 'Pessoa Exemplo',
+      avatarColor: '#A3E635',
+      currency: 'BRL' as const,
+      monthStartDay: 1,
+      theme: 'auto' as const,
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    }
+    const account = {
+      id: 'conta-1',
+      profileId: 'perfil-1',
+      name: 'Conta exemplo',
+      type: 'checking' as const,
+      color: '#8B5CF6',
+      icon: 'landmark',
+      initialBalanceCents: -28_635,
+      initialBalanceDate: '2026-11-01',
+      archived: false,
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    }
+    const baseTx = {
+      profileId: 'perfil-1',
+      accountId: 'conta-1',
+      description: 'Exemplo fictício',
+      tags: [],
+      status: 'paid' as const,
+      origin: 'manual' as const,
+      createdAt: '2026-12-10T00:00:00.000Z',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    }
+    render(
+      <Dashboard
+        profile={profile}
+        data={{
+          accounts: [account],
+          categories: [],
+          transactions: [
+            { ...baseTx, id: 't1', type: 'income' as const, amountCents: 179_510, date: '2026-12-05' },
+            { ...baseTx, id: 't2', type: 'expense' as const, amountCents: 126_629, date: '2026-12-10' },
+          ],
+        }}
+        month={financialMonthOf('2026-12-29', 1)}
+        onShiftMonth={() => {}}
+        onNewTransaction={() => {}}
+        onManageAccounts={() => {}}
+        onSeeTransactions={() => {}}
+        onSeeReports={() => {}}
+        onEditTransaction={() => {}}
+      />,
+    )
+    expect(screen.getByText('Saldo total das contas hoje')).toBeTruthy()
+    expect(screen.getByText('Saldo no começo do mês')).toBeTruthy()
+    expect(screen.getByText(/-R\$\s*286,35/)).toBeTruthy()
+    // Resultado do mês aparece nos totais e na reconciliação, com sinal.
+    expect(screen.getAllByText('Resultado do mês').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText(/\+R\$\s*528,81/)).toBeTruthy()
+    expect(screen.getByText('= Saldo no fim do mês')).toBeTruthy()
+    expect(screen.getAllByText(/R\$\s*242,46/).length).toBeGreaterThanOrEqual(2)
+    // Sem outros movimentos neste cenário, a linha não aparece.
+    expect(screen.queryByText('Outros movimentos')).toBeNull()
   })
 })
