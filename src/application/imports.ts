@@ -87,6 +87,11 @@ export async function buildPreview(
   if (!account || account.profileId !== profileId) {
     throw new Error('Escolha uma conta deste perfil para importar.')
   }
+  if (statement.accountKind === 'credit_card' && account.type !== 'credit_card') {
+    throw new Error(
+      'Este arquivo é a fatura de um cartão de crédito. Escolha uma conta do tipo "Cartão de crédito" como destino (crie uma em Mais, se ainda não tiver).',
+    )
+  }
   const [existing, categories, rules] = await Promise.all([
     listTransactions(profileId),
     listCategories(profileId),
@@ -153,7 +158,9 @@ export async function confirmImport(
               // valor e sem perder descrição/categoria do usuário.
               await db.transactions.put({
                 ...manual,
-                origin: 'imported',
+                // Transferência manual de pagamento de fatura mantém o tipo;
+                // só ganha a identidade do banco para não duplicar.
+                origin: manual.type === 'transfer' ? manual.origin : 'imported',
                 // O banco confirmou: previsto (parcela/recorrência) vira
                 // pago na mescla, sem duplicar o valor.
                 status: 'paid',
@@ -172,7 +179,7 @@ export async function confirmImport(
         } else if (!item.selected) {
           continue
         }
-        const needsReview = !item.categoryId
+        const needsReview = !item.categoryId && !line.cardPayment
         if (needsReview) reviewCount++
         const transaction: Transaction = {
           id: newId(),
@@ -181,7 +188,7 @@ export async function confirmImport(
           amountCents: line.amountCents,
           date: line.date,
           accountId: preview.accountId,
-          categoryId: item.categoryId,
+          categoryId: line.cardPayment ? undefined : item.categoryId,
           description: line.description,
           tags: [],
           status: 'paid',
@@ -192,6 +199,7 @@ export async function confirmImport(
           statementDate: line.statementDate,
           importId,
           needsReview: needsReview || undefined,
+          cardPayment: line.cardPayment || undefined,
           createdAt: now,
           updatedAt: now,
         }

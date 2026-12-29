@@ -40,6 +40,14 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
   ignorados e duvidosos (manual equivalente, com opção de mesclar sem
   duplicar); no OFX a deduplicação usa o FITID estável do banco, então
   reimportar o mesmo arquivo ou um período maior sobreposto nunca duplica
+- ✅ Importação da fatura do cartão de crédito em OFX (envelope
+  `CCSTMTRS`, ex.: Nubank) para conta do tipo cartão: compra conta como
+  despesa no mês da compra e aumenta a fatura/limite usado, estorno baixa
+  a fatura, e o pagamento da fatura só baixa o saldo do cartão — não conta
+  como receita, e o pagamento saindo da conta corrente também não conta
+  como despesa de novo (sem dupla contagem); se o pagamento já foi
+  registrado como transferência manual, a prévia oferece mesclar.
+  Fatura do cartão Ailos ainda não mapeada: falta um arquivo de exemplo
 - ✅ Deduplicação por impressão digital + contagem de ocorrências: importar
   o extrato do mês inteiro toda semana nunca duplica valores; transações
   idênticas legítimas entram uma vez cada; edições do usuário em lançamento

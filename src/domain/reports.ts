@@ -109,7 +109,7 @@ export function categoryTotals(
   const byId = new Map<string, { totalCents: number; count: number }>()
   let grandTotal = 0
   for (const tx of transactions) {
-    if (tx.type !== kind || tx.status !== 'paid') continue
+    if (tx.type !== kind || tx.status !== 'paid' || tx.cardPayment) continue
     const key = tx.categoryId ?? ''
     const current = byId.get(key) ?? { totalCents: 0, count: 0 }
     current.totalCents += tx.amountCents
@@ -173,6 +173,12 @@ export function accountTotals(
   }
   for (const tx of transactions) {
     if (tx.status !== 'paid') continue
+    if (tx.cardPayment) {
+      // Pagamento de fatura aparece como transferência no movimento da conta.
+      if (tx.type === 'income') ensure(tx.accountId).transferInCents += tx.amountCents
+      else if (tx.type === 'expense') ensure(tx.accountId).transferOutCents += tx.amountCents
+      continue
+    }
     if (tx.type === 'income') {
       const item = ensure(tx.accountId)
       item.incomeCents += tx.amountCents
@@ -245,7 +251,7 @@ export function cumulativeByDay(
   month: FinancialMonth,
 ): CumulativePoint[] {
   const paid = transactions.filter(
-    (tx) => tx.status === 'paid' && tx.type !== 'transfer',
+    (tx) => tx.status === 'paid' && tx.type !== 'transfer' && !tx.cardPayment,
   )
   const points: CumulativePoint[] = []
   let income = 0
@@ -348,7 +354,7 @@ export function largestExpenses(
   limit = 10,
 ): Transaction[] {
   return transactions
-    .filter((tx) => tx.type === 'expense' && tx.status === 'paid')
+    .filter((tx) => tx.type === 'expense' && tx.status === 'paid' && !tx.cardPayment)
     .sort((a, b) => b.amountCents - a.amountCents || b.date.localeCompare(a.date))
     .slice(0, limit)
 }

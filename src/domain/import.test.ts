@@ -274,3 +274,56 @@ describe('parse OFX (Nubank e genérico)', () => {
     expect(suggestCategoryId(statement.lines[2], [], [])).toBeUndefined()
   })
 })
+
+/** Fixture fictícia de fatura de cartão OFX (envelope CCSTMTRS) — sem dados reais. */
+function cardOfx(sign: 1 | -1): string {
+  // sign=1: convenção brasileira (compra positiva = devido).
+  // sign=-1: spec OFX (compra negativa). TRNTYPE é o mesmo nos dois.
+  const v = (n: number) => (sign * n).toFixed(2)
+  return `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+ENCODING:UTF-8
+
+<OFX><SIGNONMSGSRSV1><SONRS><FI><ORG>Banco Exemplo</FI></SONRS></SIGNONMSGSRSV1><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>BRL<CCACCTFROM><ACCTID>0000</CCACCTFROM><BANKTRANLIST><DTSTART>20261201<DTEND>20261228
+<CCSTMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261205<TRNAMT>${v(200)}<FITID>card-fit-1<MEMO>SUPERMERCADO EXEMPLO</CCSTMTTRN>
+<CCSTMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261206<TRNAMT>${v(50)}<FITID>card-fit-2<MEMO>FARMACIA EXEMPLO</CCSTMTTRN>
+<CCSTMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261207<TRNAMT>${v(-30)}<FITID>card-fit-3<MEMO>Estorno - SUPERMERCADO EXEMPLO</CCSTMTTRN>
+<CCSTMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261210<TRNAMT>${v(-220)}<FITID>card-fit-4<MEMO>Pagamento recebido</CCSTMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>${v(0)}<DTASOF>20261228</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>`
+}
+
+describe('parse OFX de cartão de crédito', () => {
+  it.each([1, -1] as const)(
+    'envelope CCSTMTRS: compra é despesa, estorno entrada, pagamento baixa fatura (sinal %s)',
+    (sign) => {
+      const statement = parseOfx(cardOfx(sign))
+      expect(statement.accountKind).toBe('credit_card')
+      expect(statement.bankLabel).toContain('Fatura do cartão')
+      expect(statement.lines).toHaveLength(4)
+      expect(statement.lines[0]).toMatchObject({ type: 'expense', amountCents: 20_000, stableId: 'card-fit-1' })
+      expect(statement.lines[1]).toMatchObject({ type: 'expense', amountCents: 5_000 })
+      expect(statement.lines[2]).toMatchObject({ type: 'income', amountCents: 3_000 })
+      expect(statement.lines[2].cardPayment).toBeUndefined()
+      expect(statement.lines[3]).toMatchObject({ type: 'income', amountCents: 22_000, cardPayment: true })
+      expect(statement.finalBalanceCents).toBe(0)
+    },
+  )
+
+  it('LEDGERBAL positivo vira fatura em aberto (saldo negativo)', () => {
+    const statement = parseOfx(cardOfx(1).replace('<BALAMT>0.00', '<BALAMT>220.00'))
+    expect(statement.finalBalanceCents).toBe(-22_000)
+  })
+
+  it('pagamento de fatura na conta corrente não é despesa nova', () => {
+    const checking = parseOfx(
+      `OFXHEADER:100\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>` +
+        `<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261210<TRNAMT>-220.00<FITID>chk-1<MEMO>Pagamento de fatura</STMTTRN>` +
+        `<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261211<TRNAMT>-90.00<FITID>chk-2<MEMO>Pagamento de boleto - fatura de energia</STMTTRN>` +
+        `</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`,
+    )
+    expect(checking.accountKind).toBe('checking')
+    expect(checking.lines[0].cardPayment).toBe(true)
+    expect(checking.lines[1].cardPayment).toBeUndefined()
+  })
+})

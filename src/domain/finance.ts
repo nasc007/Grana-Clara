@@ -85,6 +85,13 @@ export interface Transaction {
   importId?: string
   /** Importado sem categoria reconhecível: fica na fila "a revisar". */
   needsReview?: boolean
+  /**
+   * Pagamento de fatura de cartão (importado do extrato do cartão como
+   * crédito, ou da conta corrente como débito): mexe no saldo das contas,
+   * mas NÃO é receita nem despesa — a despesa já foi contada na compra.
+   * Fica fora dos totais de entradas/saídas e das categorias.
+   */
+  cardPayment?: boolean
   // Etapa 5 — parcelas, recorrências e metas:
   /** Série de parcelas a que o lançamento pertence. */
   seriesId?: string
@@ -243,6 +250,7 @@ export function periodTotals(transactions: Transaction[]): PeriodTotals {
     count: transactions.length,
   }
   for (const tx of transactions) {
+    if (tx.cardPayment) continue // pagamento de fatura não é entrada/saída
     if (tx.type === 'income') {
       if (tx.status === 'paid') totals.incomeCents += tx.amountCents
       else totals.pendingIncomeCents += tx.amountCents

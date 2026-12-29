@@ -10,7 +10,11 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { formatDateBR, type Transaction } from './domain/finance'
+import {
+  ACCOUNT_TYPE_LABELS,
+  formatDateBR,
+  type Transaction,
+} from './domain/finance'
 import { formatBRL, type Profile } from './domain/profile'
 import type { CategoryRule, ImportRecord } from './domain/import-record'
 import {
@@ -231,10 +235,14 @@ export function ImportScreen({
           Importar extrato
         </h2>
         <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
-          Nubank em OFX ou Ailos/Viacredi em CSV (recomendado) ou PDF. O
-          arquivo é lido só
-          neste aparelho. Pode importar o extrato do mês inteiro toda
-          semana: o que já entrou é reconhecido e nunca duplica.
+          Conta corrente: Nubank em OFX ou Ailos/Viacredi em CSV
+          (recomendado) ou PDF. Cartão de crédito: OFX da fatura (ex.:
+          Nubank), importado para uma conta do tipo cartão — a compra conta
+          como despesa no mês da compra e o pagamento da fatura só baixa a
+          fatura, sem contar como gasto de novo. A fatura do cartão Ailos
+          ainda não foi mapeada (precisamos de um arquivo de exemplo). O
+          arquivo é lido só neste aparelho e pode importar o mês inteiro
+          toda semana: o que já entrou é reconhecido e nunca duplica.
         </p>
 
         {accounts.length === 0 ? (
@@ -267,11 +275,18 @@ export function ImportScreen({
               >
                 {accounts.map((account) => (
                   <option key={account.id} value={account.id}>
-                    {account.name}
+                    {account.name} ({ACCOUNT_TYPE_LABELS[account.type]})
                   </option>
                 ))}
               </select>
             </label>
+            {selectedAccount?.type === 'credit_card' && (
+              <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
+                Destino é cartão: importe o OFX da fatura. Compras entram
+                como despesa e aumentam a fatura; estorno baixa a fatura;
+                pagamento da fatura não vira receita.
+              </p>
+            )}
             <label className="mt-3 block">
               <span className="mb-1 block text-sm font-medium">
                 Arquivo do extrato (.ofx, .csv ou .pdf)
@@ -348,6 +363,16 @@ export function ImportScreen({
               ` · ${preview.doubtfulCount} precisam da sua decisão`}
             .
           </p>
+          {preview.statement.accountKind === 'credit_card' && (
+            <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
+              Fatura de cartão: cada compra conta como despesa no mês da
+              compra. O pagamento da fatura entra só para baixar o saldo do
+              cartão — não conta como receita, e o pagamento saindo da conta
+              corrente também não conta como despesa de novo. Se você já
+              registrou esse pagamento como transferência manual, ele aparece
+              em “Precisam da sua decisão” para mesclar.
+            </p>
+          )}
           {preview.statement.skippedLines > 0 && (
             <p className="mt-1 flex items-center gap-1 text-sm text-[#f59e0b]">
               <AlertTriangle aria-hidden size={16} />
@@ -578,7 +603,9 @@ function PreviewGroup({
                     {formatDateBR(item.line.date)}
                     {item.line.statementDate !== item.line.date &&
                       ` · no extrato em ${formatDateBR(item.line.statementDate)}`}
-                    {!item.categoryId && ' · a revisar'}
+                    {item.line.cardPayment
+                      ? ' · pagamento de fatura (não conta como receita/despesa)'
+                      : !item.categoryId && ' · a revisar'}
                   </p>
                 </div>
                 <span
@@ -616,7 +643,8 @@ function PreviewGroup({
                   ))}
                 </div>
               )}
-              {(filter === 'new' || item.doubtfulAction === 'import') && (
+              {!item.line.cardPayment &&
+                (filter === 'new' || item.doubtfulAction === 'import') && (
                 <select
                   className="gc-input mt-2"
                   aria-label="Categoria"

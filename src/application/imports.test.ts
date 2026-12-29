@@ -349,3 +349,164 @@ describe('importação OFX (Nubank)', () => {
     expect(await listTransactions(other.id)).toHaveLength(0)
   })
 })
+
+const CARD_OFX = `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+ENCODING:UTF-8
+
+<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>BRL<CCACCTFROM><ACCTID>0000</CCACCTFROM><BANKTRANLIST><DTSTART>20261201<DTEND>20261228
+<CCSTMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261205<TRNAMT>200.00<FITID>card-app-1<MEMO>SUPERMERCADO EXEMPLO</CCSTMTTRN>
+<CCSTMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261206<TRNAMT>50.00<FITID>card-app-2<MEMO>FARMACIA EXEMPLO</CCSTMTTRN>
+<CCSTMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261207<TRNAMT>-30.00<FITID>card-app-3<MEMO>Estorno - SUPERMERCADO EXEMPLO</CCSTMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>220.00<DTASOF>20261228</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>`
+
+describe('importação de fatura de cartão (OFX)', () => {
+  async function setupCard() {
+    const profile = await createProfile({ name: 'Pessoa Exemplo' })
+    const card = await createAccount(profile.id, {
+      name: 'Cartão Exemplo',
+      type: 'credit_card',
+      color: '#8B5CF6',
+      icon: 'credit-card',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+      closingDay: 28,
+      dueDay: 5,
+      creditLimitCents: 100_000,
+    })
+    const checking = await createAccount(profile.id, {
+      name: 'Conta Exemplo',
+      type: 'checking',
+      color: '#A3E635',
+      icon: 'landmark',
+      initialBalanceCents: 100_000,
+      initialBalanceDate: '2026-12-01',
+    })
+    return { profile, card, checking }
+  }
+
+  it('compra aumenta a fatura/limite usado, estorno baixa, reimportar não duplica', async () => {
+    const { profile, card } = await setupCard()
+    const statement = parseOfx(CARD_OFX)
+    const result = await confirmImport(
+      profile.id,
+      'fatura.ofx',
+      await buildPreview(profile.id, card.id, statement),
+    )
+    expect(result.createdCount).toBe(3)
+    expect(result.record.balanceCheck).toBe('ok') // fatura de R$ 220 confere
+    const txs = await listTransactions(profile.id)
+    const balance = accountBalanceCents(card, txs)
+    expect(balance).toBe(-22_000) // fatura em aberto
+    expect(Math.max(0, -balance)).toBe(22_000) // limite usado de R$ 1.000
+
+    const again = await buildPreview(profile.id, card.id, statement)
+    expect(again.newCount).toBe(0)
+    expect(again.duplicateCount).toBe(3)
+    await confirmImport(profile.id, 'fatura.ofx', again)
+    expect(await listTransactions(profile.id)).toHaveLength(3)
+  })
+
+  it('recusa fatura de cartão em conta que não é cartão', async () => {
+    const { profile, checking } = await setupCard()
+    await expect(
+      buildPreview(profile.id, checking.id, parseOfx(CARD_OFX)),
+    ).rejects.toThrow(/conta do tipo "Cartão de crédito"/)
+  })
+
+  it('pagamento da fatura não conta como receita nem despesa (sem dupla contagem)', async () => {
+    const { profile, card, checking } = await setupCard()
+    await confirmImport(
+      profile.id,
+      'fatura.ofx',
+      await buildPreview(profile.id, card.id, parseOfx(CARD_OFX)),
+    )
+    // Pagamento aparece no OFX do cartão (crédito) e no da conta (débito).
+    const cardPayment = parseOfx(
+      CARD_OFX.replace('</BANKTRANLIST>', '<CCSTMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261210<TRNAMT>-220.00<FITID>card-app-4<MEMO>Pagamento recebido</CCSTMTTRN></BANKTRANLIST>')
+        .replace('<BALAMT>220.00', '<BALAMT>0.00'),
+    )
+    const payResult = await confirmImport(
+      profile.id,
+      'fatura2.ofx',
+      await buildPreview(profile.id, card.id, cardPayment),
+    )
+    expect(payResult.createdCount).toBe(1)
+    expect(payResult.record.balanceCheck).toBe('ok')
+
+    const checkingOfx = parseOfx(
+      `OFXHEADER:100\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>` +
+        `<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261201<TRNAMT>1000.00<FITID>chk-app-1<MEMO>Salario Exemplo</STMTTRN>` +
+        `<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261210<TRNAMT>-220.00<FITID>chk-app-2<MEMO>Pagamento de fatura</STMTTRN>` +
+        `</BANKTRANLIST><LEDGERBAL><BALAMT>1780.00</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`,
+    )
+    await confirmImport(
+      profile.id,
+      'conta.ofx',
+      await buildPreview(profile.id, checking.id, checkingOfx),
+    )
+
+    const txs = await listTransactions(profile.id)
+    const { periodTotals } = await import('../domain/finance')
+    const totals = periodTotals(txs)
+    // Entradas: salário 1000 + estorno 30. Saídas: compras 250.
+    // O pagamento de 220 não entra em nenhum dos dois lados.
+    expect(totals.incomeCents).toBe(103_000)
+    expect(totals.expenseCents).toBe(25_000)
+    expect(accountBalanceCents(card, txs)).toBe(0)
+    expect(accountBalanceCents(checking, txs)).toBe(178_000)
+    // Pagamento não fica na fila a revisar.
+    expect(await listReviewQueue(profile.id, card.id)).toHaveLength(0)
+  })
+
+  it('pagamento já registrado como transferência manual mescla sem baixar duas vezes', async () => {
+    const { profile, card, checking } = await setupCard()
+    await createTransaction(profile.id, {
+      type: 'transfer',
+      amountCents: 22_000,
+      date: '2026-12-10',
+      accountId: checking.id,
+      destinationAccountId: card.id,
+      description: 'Pagamento da fatura (manual)',
+      tags: [],
+      status: 'paid',
+    })
+    const statement = parseOfx(
+      CARD_OFX.replace('</BANKTRANLIST>', '<CCSTMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261210<TRNAMT>-220.00<FITID>card-app-4<MEMO>Pagamento recebido</CCSTMTTRN></BANKTRANLIST>')
+        .replace('<BALAMT>220.00', '<BALAMT>0.00'),
+    )
+    const preview = await buildPreview(profile.id, card.id, statement)
+    const payment = preview.lines.find((l) => l.line.cardPayment)!
+    expect(payment.classification).toBe('doubtful')
+    const result = await confirmImport(profile.id, 'fatura.ofx', preview)
+    expect(result.mergedCount).toBe(1)
+    const txs = await listTransactions(profile.id)
+    // Transferência continua transferência; fatura zerada uma vez só.
+    expect(txs.filter((tx) => tx.type === 'transfer')).toHaveLength(1)
+    expect(accountBalanceCents(card, txs)).toBe(0)
+    const again = await buildPreview(profile.id, card.id, statement)
+    expect(again.duplicateCount).toBe(4)
+  })
+
+  it('separação por perfil na fatura do cartão', async () => {
+    const { profile, card } = await setupCard()
+    await confirmImport(
+      profile.id,
+      'fatura.ofx',
+      await buildPreview(profile.id, card.id, parseOfx(CARD_OFX)),
+    )
+    const other = await createProfile({ name: 'Outra Pessoa' })
+    const otherCard = await createAccount(other.id, {
+      name: 'Cartão Exemplo',
+      type: 'credit_card',
+      color: '#8B5CF6',
+      icon: 'credit-card',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    const preview = await buildPreview(other.id, otherCard.id, parseOfx(CARD_OFX))
+    expect(preview.newCount).toBe(3)
+    expect(await listTransactions(other.id)).toHaveLength(0)
+  })
+})

@@ -31,11 +31,19 @@ export interface ParsedLine {
   stableId?: string
   /** Saldo após a linha, quando o formato fornece (PDF). */
   balanceAfterCents?: number
+  /**
+   * Pagamento de fatura de cartão: no extrato do cartão vem como crédito
+   * (baixa a fatura) e no da conta corrente como débito (sai da conta).
+   * Não é receita nem despesa — a despesa já foi contada na compra.
+   */
+  cardPayment?: boolean
 }
 
 export interface ParsedStatement {
   format: StatementFormat
   bankLabel: string
+  /** 'credit_card' quando o arquivo é fatura/extrato de cartão (OFX CCSTMTRS). */
+  accountKind?: 'checking' | 'credit_card'
   periodStart?: string
   periodEnd?: string
   initialBalanceCents?: number
@@ -176,6 +184,10 @@ export function parseAilosCsv(text: string): ParsedStatement {
       amountCents: Math.abs(amount),
       description: title.trim(),
       documentId: (id || document || '').trim() || undefined,
+      cardPayment:
+        kindNorm === 'DEBITO' && isCardPaymentDescription(title)
+          ? true
+          : undefined,
     })
   }
 
@@ -227,11 +239,40 @@ export function looksLikeOfx(text: string): boolean {
 }
 
 /**
+ * A descrição é de pagamento de fatura de cartão? Ex.: "Pagamento de
+ * fatura", "Pagamento recebido" (só no extrato do cartão), "PGTO FATURA".
+ * Cuidado para não pegar "pagamento de boleto - fatura de energia".
+ */
+export function isCardPaymentDescription(
+  description: string,
+  inCardStatement = false,
+): boolean {
+  const normalized = normalizeDescription(description)
+  if (
+    /^PAGAMENTO (DE |DA )?FATURA( DO CARTAO| CARTAO)?( .*)?$/.test(normalized) ||
+    /^PGTO FATURA\b/.test(normalized) ||
+    /^PAGAMENTO CARTAO( DE CREDITO)?\b/.test(normalized) ||
+    normalized.includes('PAGAMENTO DE FATURA DO CARTAO')
+  ) {
+    return true
+  }
+  // No extrato do cartão, "pagamento recebido" é o pagamento da fatura.
+  return inCardStatement && /^PAGAMENTO RECEBIDO\b/.test(normalized)
+}
+
+/**
  * Interpreta extrato OFX (1.x SGML, como o do Nubank, ou 2.x XML):
  * STMTTRN com TRNTYPE/DTPOSTED/TRNAMT/FITID/MEMO/NAME, saldo final em
- * LEDGERBAL/BALAMT e período em DTSTART/DTEND. O sinal vem do TRNAMT e o
- * FITID vira o ID estável de deduplicação. Genérico para outros bancos
- * que exportam OFX de conta corrente ou cartão.
+ * LEDGERBAL/BALAMT e período em DTSTART/DTEND. O FITID vira o ID estável
+ * de deduplicação. Genérico para outros bancos que exportam OFX.
+ *
+ * Cartão de crédito: envelope CREDITCARDMSGSRSV1/CCSTMTRS com CCSTMTTRN.
+ * O sinal do TRNAMT varia por emissor (no Brasil a compra costuma vir
+ * positiva, como valor devido; na spec OFX vem negativa), então no cartão
+ * quem manda é o TRNTYPE: DEBIT/POS/FEE = compra (despesa na fatura),
+ * CREDIT = estorno ou pagamento da fatura (baixa a fatura). O saldo final
+ * (LEDGERBAL) vira negativo = fatura em aberto, como no saldo da conta
+ * cartão do app.
  */
 export function parseOfx(text: string): ParsedStatement {
   if (!looksLikeOfx(text)) {
@@ -239,11 +280,16 @@ export function parseOfx(text: string): ParsedStatement {
       'Não reconheci este arquivo como OFX. Confira se é o extrato .ofx do banco.',
     )
   }
+  const isCard =
+    /<CREDITCARDMSGSRSV1[\s>]/i.test(text) ||
+    /<CCSTMTRS[\s>]/i.test(text) ||
+    /<CCACCTFROM[\s>]/i.test(text) ||
+    /<CCSTMTTRN[\s>]/i.test(text)
   const lines: ParsedLine[] = []
   let skipped = 0
-  const blocks = text.split(/<STMTTRN>/i).slice(1)
+  const blocks = text.split(/<(?:CC)?STMTTRN>/i).slice(1)
   for (const rawBlock of blocks) {
-    const block = rawBlock.split(/<\/STMTTRN>|<STMTTRN>/i)[0]
+    const block = rawBlock.split(/<\/(?:CC)?STMTTRN>|<(?:CC)?STMTTRN>/i)[0]
     const amount = parseMoneyToCents(ofxTagValue(block, 'TRNAMT') ?? '')
     const date = ofxDateToISO(ofxTagValue(block, 'DTPOSTED'))
     if (amount === null || amount === 0 || !date) {
@@ -257,14 +303,41 @@ export function parseOfx(text: string): ParsedStatement {
         ? `${memo} - ${name}`
         : (memo ?? name ?? 'Lançamento do extrato')
     const fitid = ofxTagValue(block, 'FITID')
+    const trnType = (ofxTagValue(block, 'TRNTYPE') ?? '').toUpperCase()
+    let type: 'income' | 'expense'
+    let cardPayment = false
+    if (isCard) {
+      // No cartão o TRNTYPE manda (o sinal do TRNAMT varia por emissor).
+      if (['DEBIT', 'POS', 'FEE', 'SRVCHG', 'DIRECTDEBIT', 'REPEATPMT', 'CHECK', 'ATM'].includes(trnType)) {
+        type = 'expense' // compra/tarifa: aumenta a fatura
+      } else if (['CREDIT', 'DEP', 'DIRECTDEP', 'INT', 'DIV'].includes(trnType)) {
+        type = 'income' // estorno ou pagamento: baixa a fatura
+      } else if (trnType === 'PAYMENT') {
+        type = 'income'
+        cardPayment = true
+      } else {
+        // Sem tipo reconhecível: convenção brasileira (positivo = devido).
+        type = amount > 0 ? 'expense' : 'income'
+      }
+      if (type === 'income' && isCardPaymentDescription(description, true)) {
+        cardPayment = true
+      }
+    } else {
+      type = amount > 0 ? 'income' : 'expense'
+      // "Pagamento de fatura" saindo da conta corrente não é despesa nova.
+      if (type === 'expense' && isCardPaymentDescription(description)) {
+        cardPayment = true
+      }
+    }
     lines.push({
       date,
       statementDate: date,
-      type: amount > 0 ? 'income' : 'expense',
+      type,
       amountCents: Math.abs(amount),
       description,
       documentId: fitid,
       stableId: fitid,
+      cardPayment: cardPayment || undefined,
     })
   }
   if (lines.length === 0) {
@@ -273,13 +346,28 @@ export function parseOfx(text: string): ParsedStatement {
     )
   }
   const ledgerBlock = text.split(/<LEDGERBAL>/i)[1] ?? ''
-  const finalBalanceCents =
+  const ledgerBalance =
     parseMoneyToCents(ofxTagValue(ledgerBlock, 'BALAMT') ?? '') ?? undefined
+  // No cartão, o LEDGERBAL é a fatura em aberto: no app, saldo do cartão
+  // negativo = fatura a pagar (positivo ou negativo no arquivo, tanto faz).
+  const finalBalanceCents =
+    ledgerBalance === undefined
+      ? undefined
+      : isCard
+        ? 0 - Math.abs(ledgerBalance)
+        : ledgerBalance
   const dates = lines.map((line) => line.statementDate).sort()
   const org = ofxTagValue(text, 'ORG')
   return {
     format: 'ofx',
-    bankLabel: org ? `Extrato OFX — ${org}` : 'Extrato OFX',
+    bankLabel: isCard
+      ? org
+        ? `Fatura do cartão OFX — ${org}`
+        : 'Fatura do cartão OFX'
+      : org
+        ? `Extrato OFX — ${org}`
+        : 'Extrato OFX',
+    accountKind: isCard ? 'credit_card' : 'checking',
     periodStart: ofxDateToISO(ofxTagValue(text, 'DTSTART')) ?? dates[0],
     periodEnd: ofxDateToISO(ofxTagValue(text, 'DTEND')) ?? dates[dates.length - 1],
     finalBalanceCents,
@@ -377,6 +465,10 @@ export function parseAilosPdfText(rows: string[]): ParsedStatement {
       description,
       documentId,
       balanceAfterCents: balanceAfter,
+      cardPayment:
+        type === 'expense' && isCardPaymentDescription(description)
+          ? true
+          : undefined,
     })
   }
 
@@ -509,7 +601,13 @@ export function classifyLines(
 ): ClassifiedLine[] {
   const existingCount = new Map<string, number>()
   for (const tx of existing) {
-    if (tx.accountId !== accountId || !tx.fingerprint) continue
+    // Transferência mesclada (pagamento de fatura) pode ter a conta de
+    // destino como a conta do extrato.
+    if (
+      (tx.accountId !== accountId && tx.destinationAccountId !== accountId) ||
+      !tx.fingerprint
+    )
+      continue
     existingCount.set(tx.fingerprint, (existingCount.get(tx.fingerprint) ?? 0) + 1)
   }
   const manualPool = existing.filter(
@@ -533,14 +631,34 @@ export function classifyLines(
     if (occurrence <= (existingCount.get(fingerprint) ?? 0)) {
       return { line, fingerprint, classification: 'duplicate' as const }
     }
-    const manual = manualPool.find(
-      (tx) =>
-        !usedManual.has(tx.id) &&
-        tx.type === line.type &&
-        tx.amountCents === line.amountCents &&
-        (daysBetween(tx.date, line.date) <= 3 ||
-          daysBetween(tx.date, line.statementDate) <= 3),
-    )
+    // Pagamento de fatura: se o usuário já registrou como transferência
+    // manual (conta corrente -> cartão), é duvidoso para mesclar e não
+    // baixar a fatura duas vezes.
+    const transferPool = line.cardPayment
+      ? existing.filter(
+          (tx) =>
+            tx.type === 'transfer' &&
+            !tx.fingerprint &&
+            (tx.accountId === accountId ||
+              tx.destinationAccountId === accountId),
+        )
+      : []
+    const manual =
+      transferPool.find(
+        (tx) =>
+          !usedManual.has(tx.id) &&
+          tx.amountCents === line.amountCents &&
+          (daysBetween(tx.date, line.date) <= 3 ||
+            daysBetween(tx.date, line.statementDate) <= 3),
+      ) ??
+      manualPool.find(
+        (tx) =>
+          !usedManual.has(tx.id) &&
+          tx.type === line.type &&
+          tx.amountCents === line.amountCents &&
+          (daysBetween(tx.date, line.date) <= 3 ||
+            daysBetween(tx.date, line.statementDate) <= 3),
+      )
     if (manual) {
       usedManual.add(manual.id)
       return {
@@ -587,6 +705,7 @@ export const SEED_RULES: ReadonlyArray<{
   { pattern: 'PREVIDENCI', categoryName: 'Previdência e investimentos', kind: 'expense' },
   { pattern: 'SALARIO', categoryName: 'Salário', kind: 'income' },
   { pattern: 'DEVOLUCAO', categoryName: 'Reembolsos', kind: 'income' },
+  { pattern: 'ESTORNO', categoryName: 'Reembolsos', kind: 'income' },
   { pattern: 'RENDIMENTO', categoryName: 'Rendimentos', kind: 'income' },
 ]
 
@@ -616,6 +735,7 @@ export function suggestCategoryId(
   learnedRules: CategoryRuleLike[],
   categories: Array<{ id: string; name: string; kind: string; archived: boolean }>,
 ): string | undefined {
+  if (line.cardPayment) return undefined // pagamento de fatura não tem categoria
   const normalized = normalizeDescription(line.description)
   for (const rule of learnedRules) {
     if (rule.kind === line.type && normalized.includes(rule.pattern)) {
