@@ -97,7 +97,11 @@ export async function buildPreview(
     listCategories(profileId),
     listCategoryRules(profileId),
   ])
-  const classified = classifyLines(accountId, statement.lines, existing)
+  const classified = classifyLines(accountId, statement.lines, existing, {
+    // Fatura fechada importada depois: compra manual do mês pode estar com
+    // data distante da do arquivo; vira duvidoso para mesclar, sem duplicar.
+    manualMatchWindowDays: account.type === 'credit_card' ? 45 : 3,
+  })
   const lines: PreviewLine[] = classified.map((item) => ({
     ...item,
     categoryId: suggestCategoryId(item.line, rules, categories),

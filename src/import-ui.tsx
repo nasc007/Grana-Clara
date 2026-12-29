@@ -284,7 +284,11 @@ export function ImportScreen({
               <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
                 Destino é cartão: importe o OFX da fatura. Compras entram
                 como despesa e aumentam a fatura; estorno baixa a fatura;
-                pagamento da fatura não vira receita.
+                pagamento da fatura não vira receita. O banco só libera o
+                arquivo da fatura que já fechou — durante o mês, lance as
+                compras pelo botão + nesta conta (ou parcelado); quando a
+                fatura fechar e você importar, o que já lançou aparece como
+                “precisa da sua decisão” para mesclar, sem duplicar.
               </p>
             )}
             <label className="mt-3 block">
@@ -370,7 +374,9 @@ export function ImportScreen({
               cartão — não conta como receita, e o pagamento saindo da conta
               corrente também não conta como despesa de novo. Se você já
               registrou esse pagamento como transferência manual, ele aparece
-              em “Precisam da sua decisão” para mesclar.
+              em “Precisam da sua decisão” para mesclar. Compras que você
+              lançou à mão durante o mês também aparecem aí: escolha mesclar
+              e nada duplica.
             </p>
           )}
           {preview.statement.skippedLines > 0 && (

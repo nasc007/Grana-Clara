@@ -510,3 +510,48 @@ describe('importação de fatura de cartão (OFX)', () => {
     expect(await listTransactions(other.id)).toHaveLength(0)
   })
 })
+
+describe('fatura aberta lançada à mão → fatura fechada importada', () => {
+  it('compra manual no cartão mescla com a fatura fechada, zero duplicado', async () => {
+    const profile = await createProfile({ name: 'Pessoa Exemplo' })
+    const card = await createAccount(profile.id, {
+      name: 'Cartão Exemplo',
+      type: 'credit_card',
+      color: '#8B5CF6',
+      icon: 'credit-card',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+      creditLimitCents: 100_000,
+    })
+    // Durante o mês (fatura aberta, sem arquivo): lança pelo botão +.
+    // Data propositalmente distante da do arquivo (lançou depois, de memória).
+    const mercado = (await listCategories(profile.id)).find(
+      (c) => c.name === 'Alimentação (mercado)',
+    )!
+    await createTransaction(profile.id, {
+      type: 'expense',
+      amountCents: 20_000,
+      date: '2026-12-20',
+      accountId: card.id,
+      categoryId: mercado.id,
+      description: 'Supermercado Exemplo',
+      tags: [],
+      status: 'paid',
+    })
+    // Fatura fechou: importa o OFX que contém a mesma compra (05/12).
+    const preview = await buildPreview(profile.id, card.id, parseOfx(CARD_OFX))
+    const compra = preview.lines.find((l) => l.line.amountCents === 20_000)!
+    expect(compra.classification).toBe('doubtful')
+    expect(preview.newCount).toBe(2)
+    const result = await confirmImport(profile.id, 'fatura.ofx', preview)
+    expect(result.mergedCount).toBe(1)
+    expect(result.createdCount).toBe(2)
+    const txs = await listTransactions(profile.id)
+    expect(txs).toHaveLength(3) // manual mesclada + farmácia + estorno
+    expect(accountBalanceCents(card, txs)).toBe(-22_000)
+    // Reimportar a mesma fatura fechada: tudo duplicado, nada entra.
+    const again = await buildPreview(profile.id, card.id, parseOfx(CARD_OFX))
+    expect(again.duplicateCount).toBe(3)
+    expect(again.newCount).toBe(0)
+  })
+})

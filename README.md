@@ -47,6 +47,9 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
   como receita, e o pagamento saindo da conta corrente também não conta
   como despesa de novo (sem dupla contagem); se o pagamento já foi
   registrado como transferência manual, a prévia oferece mesclar.
+  Como o banco só exporta a fatura que já fechou, durante o mês as
+  compras são lançadas pelo botão + na conta cartão (ou parcelado) e, ao
+  importar a fatura fechada, caem como duvidoso para mesclar sem duplicar.
   Fatura do cartão Ailos ainda não mapeada: falta um arquivo de exemplo
 - ✅ Deduplicação por impressão digital + contagem de ocorrências: importar
   o extrato do mês inteiro toda semana nunca duplica valores; transações

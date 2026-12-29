@@ -598,7 +598,13 @@ export function classifyLines(
   accountId: string,
   lines: ParsedLine[],
   existing: Transaction[],
+  options?: { manualMatchWindowDays?: number },
 ): ClassifiedLine[] {
+  // Conta corrente: manual equivalente fica a poucos dias do extrato.
+  // Cartão: a fatura só exporta depois de fechar, e a compra lançada à mão
+  // durante o mês pode estar com data bem diferente da do arquivo — janela
+  // maior só gera a pergunta "é o mesmo?", nunca mescla sozinho.
+  const windowDays = options?.manualMatchWindowDays ?? 3
   const existingCount = new Map<string, number>()
   for (const tx of existing) {
     // Transferência mesclada (pagamento de fatura) pode ter a conta de
@@ -651,14 +657,29 @@ export function classifyLines(
           (daysBetween(tx.date, line.date) <= 3 ||
             daysBetween(tx.date, line.statementDate) <= 3),
       ) ??
-      manualPool.find(
-        (tx) =>
-          !usedManual.has(tx.id) &&
-          tx.type === line.type &&
-          tx.amountCents === line.amountCents &&
-          (daysBetween(tx.date, line.date) <= 3 ||
-            daysBetween(tx.date, line.statementDate) <= 3),
-      )
+      manualPool
+        .filter(
+          (tx) =>
+            !usedManual.has(tx.id) &&
+            tx.type === line.type &&
+            tx.amountCents === line.amountCents &&
+            (daysBetween(tx.date, line.date) <= windowDays ||
+              daysBetween(tx.date, line.statementDate) <= windowDays),
+        )
+        .sort((a, b) => {
+          // Melhor candidato primeiro: descrição parecida, depois data perto.
+          const score = (tx: Transaction) => {
+            const words = new Set(
+              normalizeDescription(tx.description).split(' ').filter((w) => w.length > 2),
+            )
+            const lineWords = normalizeDescription(line.description).split(' ')
+            return lineWords.filter((w) => words.has(w)).length
+          }
+          return (
+            score(b) - score(a) ||
+            daysBetween(a.date, line.date) - daysBetween(b.date, line.date)
+          )
+        })[0]
     if (manual) {
       usedManual.add(manual.id)
       return {
