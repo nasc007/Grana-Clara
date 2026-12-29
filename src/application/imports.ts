@@ -4,12 +4,15 @@ import {
 } from '../domain/finance'
 import {
   classifyLines,
-  extractPdfTextRows,
+  extractPdfCells,
+  looksLikeAilosCardFatura,
   looksLikeOfx,
   normalizeDescription,
+  parseAilosCardPdfCells,
   parseAilosCsv,
   parseOfx,
   parseAilosPdfText,
+  pdfCellsToRows,
   rulePatternFromDescription,
   suggestCategoryId,
   type ClassifiedLine,
@@ -33,13 +36,17 @@ export async function parseStatementFile(file: File): Promise<ParsedStatement> {
   const buffer = await file.arrayBuffer()
   const head = new TextDecoder('iso-8859-1').decode(buffer.slice(0, 5))
   if (head.startsWith('%PDF') || file.name.toLowerCase().endsWith('.pdf')) {
-    const rows = await extractPdfTextRows(buffer)
-    if (!rows) {
+    const cells = await extractPdfCells(buffer)
+    if (!cells) {
       throw new Error(
-        'Não consegui ler o texto deste PDF no aparelho. Importe o extrato em CSV da Ailos, que é mais confiável.',
+        'Não consegui ler o texto deste PDF no aparelho. Para a conta corrente, importe o extrato em CSV da Ailos, que é mais confiável; para o cartão Ailos, confira se é o PDF da fatura gerado pelo app.',
       )
     }
-    return parseAilosPdfText(rows)
+    // Fatura do cartão Ailos × extrato da conta corrente: pelo conteúdo.
+    if (looksLikeAilosCardFatura(cells)) {
+      return parseAilosCardPdfCells(cells)
+    }
+    return parseAilosPdfText(pdfCellsToRows(cells))
   }
   // OFX de alguns bancos declara charset 1252/latin1 no cabeçalho.
   const header = new TextDecoder('iso-8859-1').decode(buffer.slice(0, 512))
@@ -55,7 +62,7 @@ export async function parseStatementFile(file: File): Promise<ParsedStatement> {
   }
   if (!/data do extrato/i.test(text) && !/;titulo;/i.test(text)) {
     throw new Error(
-      'Não reconheci este arquivo. Formatos aceitos: extrato OFX (ex.: Nubank), CSV ou PDF da Ailos/Viacredi.',
+      'Não reconheci este arquivo. Formatos aceitos: extrato OFX (ex.: Nubank), CSV ou PDF da conta Ailos/Viacredi e PDF da fatura do cartão Ailos.',
     )
   }
   return parseAilosCsv(text)

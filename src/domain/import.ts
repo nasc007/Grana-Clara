@@ -10,7 +10,11 @@
 
 import { parseMoneyToCents, type Transaction } from './finance'
 
-export type StatementFormat = 'ailos-csv' | 'ailos-pdf' | 'ofx'
+export type StatementFormat =
+  | 'ailos-csv'
+  | 'ailos-pdf'
+  | 'ailos-card-pdf'
+  | 'ofx'
 
 export interface ParsedLine {
   /** Data real da transação (AAAA-MM-DD) — vira a data do lançamento. */
@@ -491,22 +495,45 @@ export function parseAilosPdfText(rows: string[]): ParsedStatement {
   }
 }
 
+/** Célula de texto posicionada extraída de um PDF (origem inferior esquerda). */
+export interface PdfCell {
+  page: number
+  x: number
+  y: number
+  text: string
+}
+
+function unescapePdfString(text: string): string {
+  return text
+    .replace(/\\([0-7]{1,3})/g, (_, octal: string) =>
+      String.fromCharCode(parseInt(octal, 8)),
+    )
+    .replace(/\\n/g, ' ')
+    .replace(/\\r/g, ' ')
+    .replace(/\\t/g, ' ')
+    .replace(/\\([()\\])/g, '$1')
+}
+
 /**
- * Extrai linhas de texto de um PDF simples (streams FlateDecode com células
- * posicionadas por Td e mostradas com Tj), agrupando células da mesma
- * altura. Sem biblioteca externa: usa DecompressionStream do navegador.
- * Retorna null quando o PDF não segue esse padrão.
+ * Extrai células de texto posicionadas de um PDF simples (streams
+ * FlateDecode), sem biblioteca externa: usa DecompressionStream do
+ * navegador. Aceita os dois jeitos que a Ailos gera:
+ * - extrato da conta corrente: células com `x y Td (texto) Tj`;
+ * - fatura do cartão: posição com `1 0 0 1 x y Tm` e `(texto)Tj`
+ *   (sem espaço antes do Tj), em duas colunas de lançamentos.
+ * Também aceita arrays `[(...)-10(...)]TJ`. Retorna null quando o PDF
+ * não segue esse padrão.
  */
-export async function extractPdfTextRows(
+export async function extractPdfCells(
   buffer: ArrayBuffer,
-): Promise<string[] | null> {
+): Promise<PdfCell[] | null> {
   const bytes = new Uint8Array(buffer)
   const latin1 = new TextDecoder('iso-8859-1').decode(bytes)
   if (!latin1.startsWith('%PDF')) return null
-  const rows: string[] = []
+  const cells: PdfCell[] = []
   const streamPattern = /(?<!end)stream\r?\n/g
   let match: RegExpExecArray | null
-  let foundText = false
+  let page = 0
   while ((match = streamPattern.exec(latin1)) !== null) {
     const start = match.index + match[0].length
     const end = latin1.indexOf('endstream', start)
@@ -536,34 +563,323 @@ export async function extractPdfTextRows(
       // Stream não comprimido ou outro filtro: tenta como texto puro.
       content = new TextDecoder('windows-1252').decode(raw)
     }
-    if (!content.includes(' Tj')) continue
-    foundText = true
-    const cells: Array<{ x: number; y: number; text: string }> = []
-    const cellPattern =
-      /(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Td\s*\(((?:\\.|[^\\()])*)\)\s*Tj/g
-    let cell: RegExpExecArray | null
-    while ((cell = cellPattern.exec(content)) !== null) {
-      const text = cell[3]
-        .replace(/\\([()\\])/g, '$1')
-        .replace(/\\n/g, ' ')
-        .trim()
-      if (text) cells.push({ x: Number(cell[1]), y: Number(cell[2]), text })
+    if (!content.includes('Tj') && !content.includes('TJ')) continue
+    const tokenPattern =
+      /(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Tm|(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+Td|\[((?:\\.|[^\]])*)\]\s*TJ|\(((?:\\.|[^\\()])*)\)\s*Tj/g
+    let x: number | undefined
+    let y: number | undefined
+    let foundInStream = false
+    let token: RegExpExecArray | null
+    while ((token = tokenPattern.exec(content)) !== null) {
+      if (token[5] !== undefined) {
+        // Tm: a b c d e f — posição é (e, f).
+        x = Number(token[5])
+        y = Number(token[6])
+      } else if (token[7] !== undefined) {
+        x = Number(token[7])
+        y = Number(token[8])
+      } else {
+        const rawText =
+          token[9] !== undefined
+            ? [...token[9].matchAll(/\(((?:\\.|[^\\()])*)\)/g)]
+                .map((part) => unescapePdfString(part[1]))
+                .join('')
+            : unescapePdfString(token[10] ?? '')
+        const text = rawText.trim()
+        if (text && x !== undefined && y !== undefined) {
+          cells.push({ page, x, y, text })
+          foundInStream = true
+        }
+      }
     }
-    // Agrupa por altura (mesma linha da tabela), ordena por x.
-    const byY = new Map<number, typeof cells>()
-    for (const item of cells) {
-      const key = Math.round(item.y * 2) / 2
+    if (foundInStream) page++
+  }
+  return cells.length > 0 ? cells : null
+}
+
+/** Agrupa células em linhas de texto (mesma página e altura, ordenadas por x). */
+export function pdfCellsToRows(cells: PdfCell[]): string[] {
+  const rows: string[] = []
+  const pages = [...new Set(cells.map((cell) => cell.page))].sort(
+    (a, b) => a - b,
+  )
+  for (const page of pages) {
+    const byY = new Map<number, PdfCell[]>()
+    for (const cell of cells.filter((item) => item.page === page)) {
+      const key = Math.round(cell.y * 2) / 2
       const group = byY.get(key) ?? []
-      group.push(item)
+      group.push(cell)
       byY.set(key, group)
     }
-    const sortedY = [...byY.keys()].sort((a, b) => b - a)
-    for (const y of sortedY) {
+    for (const y of [...byY.keys()].sort((a, b) => b - a)) {
       const group = (byY.get(y) ?? []).sort((a, b) => a.x - b.x)
       rows.push(group.map((item) => item.text).join(' '))
     }
   }
-  return foundText ? rows : null
+  return rows
+}
+
+/** Linhas de texto de um PDF simples (extrato da conta corrente). */
+export async function extractPdfTextRows(
+  buffer: ArrayBuffer,
+): Promise<string[] | null> {
+  const cells = await extractPdfCells(buffer)
+  return cells ? pdfCellsToRows(cells) : null
+}
+
+// ------------------------------------------- fatura do cartão Ailos (PDF)
+
+const MONTH_ABBREV: Record<string, number> = {
+  JAN: 1, FEV: 2, MAR: 3, ABR: 4, MAI: 5, JUN: 6,
+  JUL: 7, AGO: 8, SET: 9, OUT: 10, NOV: 11, DEZ: 12,
+}
+
+/** O PDF é a fatura do cartão Ailos (e não o extrato da conta corrente)? */
+export function looksLikeAilosCardFatura(cells: PdfCell[]): boolean {
+  const texts = cells.map((cell) => normalizeDescription(cell.text))
+  return (
+    texts.some((text) => text.startsWith('LANCAMENTOS - AILOS')) ||
+    (texts.includes('RESUMO DA FATURA') &&
+      texts.includes('MOVIMENTACOES DA CONTA'))
+  )
+}
+
+function addMonthsISO(iso: string, months: number): string {
+  const [year, month, day] = iso.split('-').map(Number)
+  const total = year * 12 + (month - 1) + months
+  const newYear = Math.floor(total / 12)
+  const newMonth = (total % 12) + 1
+  const lastDay = new Date(newYear, newMonth, 0).getDate()
+  const newDay = Math.min(day, lastDay)
+  return `${newYear}-${String(newMonth).padStart(2, '0')}-${String(newDay).padStart(2, '0')}`
+}
+
+/**
+ * Interpreta a fatura do cartão Ailos em PDF (único arquivo que o app da
+ * Ailos gera para o cartão), a partir das células posicionadas:
+ * - página de resumo: fechamento, fatura anterior e saldo total;
+ * - página de lançamentos em DUAS colunas: "MOVIMENTAÇÕES DA CONTA"
+ *   (anuidade, desconto, pagamento da fatura anterior, encargos) e as
+ *   compras do titular (data `DD MMM` da compra original, descrição com
+ *   parcela `i/N` quando parcelada, cidade e valor em R$ já convertido).
+ * Valor negativo = crédito (estorno/desconto/pagamento); positivo =
+ * despesa que aumenta a fatura. A data não traz o ano: ele é deduzido do
+ * fechamento (a parcela i/N pertence ao mês desta fatura, então a data do
+ * lançamento é a da compra + (i-1) meses). O total da fatura vira saldo
+ * final negativo, como no saldo da conta cartão do app.
+ */
+export function parseAilosCardPdfCells(cells: PdfCell[]): ParsedStatement {
+  const normalized = (cell: PdfCell) => normalizeDescription(cell.text)
+  const moneyOf = (text: string): number | null =>
+    parseMoneyToCents(text.replace(/[R$=+\s]/g, ''))
+
+  // Valor na mesma linha (mesma página/altura), à direita do rótulo.
+  const valueBeside = (label: PdfCell): number | undefined => {
+    const candidates = cells
+      .filter(
+        (cell) =>
+          cell.page === label.page &&
+          Math.abs(cell.y - label.y) <= 3 &&
+          cell.x > label.x + 40 &&
+          /[\d.]+,\d{2}/.test(cell.text),
+      )
+      .sort((a, b) => a.x - b.x)
+    for (const candidate of candidates) {
+      const value = moneyOf(candidate.text)
+      if (value !== null) return Math.abs(value)
+    }
+    return undefined
+  }
+  const findLabel = (text: string, maxX = Infinity) =>
+    cells.find((cell) => normalized(cell) === text && cell.x < maxX)
+
+  const closingLabel = findLabel('DATA DE FECHAMENTO DA FATURA')
+  let closingDate: string | null = null
+  if (closingLabel) {
+    const dateCell = cells.find(
+      (cell) =>
+        cell.page === closingLabel.page &&
+        Math.abs(cell.y - closingLabel.y) <= 3 &&
+        cell.x > closingLabel.x &&
+        /^\d{2}\/\d{2}\/\d{4}$/.test(cell.text.trim()),
+    )
+    if (dateCell) closingDate = brDateToISO(dateCell.text)
+  }
+  if (!closingDate) {
+    // Sem fechamento, usa o vencimento ("DD MMM AAAA") como referência.
+    const dueLabel = findLabel('VENCIMENTO')
+    const dueCell = dueLabel
+      ? cells.find(
+          (cell) =>
+            cell.page === dueLabel.page &&
+            Math.abs(cell.y - dueLabel.y) <= 3 &&
+            cell.x > dueLabel.x &&
+            /^\d{2} [A-Z]{3} \d{4}$/.test(cell.text.trim()),
+        )
+      : undefined
+    const dueMatch = dueCell?.text.trim().match(/^(\d{2}) ([A-Z]{3}) (\d{4})$/)
+    if (dueMatch && MONTH_ABBREV[dueMatch[2]]) {
+      closingDate = `${dueMatch[3]}-${String(MONTH_ABBREV[dueMatch[2]]).padStart(2, '0')}-${dueMatch[1]}`
+    }
+  }
+  if (!closingDate) {
+    throw new Error(
+      'Não reconheci esta fatura do cartão Ailos (faltou a data de fechamento). Confira se é o PDF da fatura gerado pelo app da Ailos.',
+    )
+  }
+
+  const totalLabel = findLabel('SALDO TOTAL', 300)
+  const previousLabel = findLabel('FATURA ANTERIOR', 300)
+  const totalCents = totalLabel ? valueBeside(totalLabel) : undefined
+  const previousCents = previousLabel
+    ? valueBeside(previousLabel)
+    : undefined
+
+  // Páginas de lançamentos: têm o título ou o cabeçalho DATA/DESCRIÇÃO.
+  const lancamentoPages = new Set(
+    cells
+      .filter(
+        (cell) =>
+          normalized(cell).startsWith('LANCAMENTOS - AILOS') ||
+          normalized(cell) === 'MOVIMENTACOES DA CONTA',
+      )
+      .map((cell) => cell.page),
+  )
+  if (lancamentoPages.size === 0) {
+    throw new Error(
+      'Não reconheci os lançamentos nesta fatura do cartão Ailos. Confira se é o PDF completo da fatura.',
+    )
+  }
+
+  const lines: ParsedLine[] = []
+  let skipped = 0
+  const datePattern = /^(\d{2}) (JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)$/
+  const valuePattern = /^-?R\$\s*[\d.]+,\d{2}$/
+
+  for (const page of lancamentoPages) {
+    const pageCells = cells.filter((cell) => cell.page === page)
+    for (const side of ['left', 'right'] as const) {
+      const inColumn = (cell: PdfCell) =>
+        side === 'left' ? cell.x < 295 : cell.x >= 295
+      const column = pageCells.filter(inColumn)
+      // Cabeçalho DATA da coluna separa movimentações (acima) das compras.
+      const header = column.find((cell) => normalized(cell) === 'DATA')
+      // TOTAL/TOTAL DE encerra a lista da coluna (abaixo é rodapé/propaganda).
+      const totalRow = column
+        .filter(
+          (cell) =>
+            normalized(cell) === 'TOTAL' ||
+            normalized(cell).startsWith('TOTAL DE '),
+        )
+        .sort((a, b) => b.y - a.y)[0]
+      const dateCells = column.filter((cell) =>
+        datePattern.test(cell.text.trim()),
+      )
+      for (const dateCell of dateCells) {
+        if (totalRow && dateCell.y < totalRow.y) continue
+        const valueCell = column.find(
+          (cell) =>
+            Math.abs(cell.y - dateCell.y) <= 2 &&
+            valuePattern.test(cell.text.trim()),
+        )
+        if (!valueCell) {
+          skipped++
+          continue
+        }
+        const signed = moneyOf(valueCell.text)
+        if (signed === null || signed === 0) {
+          skipped++
+          continue
+        }
+        // Descrição: células da coluna de descrição perto da data (a
+        // descrição pode vir na linha acima e a parcela/complemento na
+        // linha abaixo; em compra curta vem tudo na mesma linha).
+        const descMinX = side === 'left' ? 60 : 340
+        const descMaxX = side === 'left' ? 170 : 445
+        const description = column
+          .filter(
+            (cell) =>
+              cell.x >= descMinX &&
+              cell.x < descMaxX &&
+              Math.abs(cell.y - dateCell.y) <= 7 &&
+              !['DESCRICAO', 'CIDADE', 'DATA'].includes(normalized(cell)),
+          )
+          .sort((a, b) => b.y - a.y || a.x - b.x)
+          .map((cell) => cell.text.replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+        if (!description) {
+          skipped++
+          continue
+        }
+        const isMovimentacao = header ? dateCell.y > header.y : false
+        const [, dayText, monthText] = dateCell.text.trim().match(datePattern)!
+        const day = Number(dayText)
+        const month = MONTH_ABBREV[monthText]
+        // Parcela i/N só desloca a data nas compras: nas movimentações a
+        // data já é a da cobrança deste mês (ex.: anuidade 02/12).
+        const parcela = isMovimentacao
+          ? null
+          : description.match(/(\d{1,2})\/(\d{1,2})\s*$/)
+        const installment = parcela ? Number(parcela[1]) : 1
+        // Ano deduzido: a data (ou a parcela deste mês) é a mais recente
+        // possível sem passar do fechamento.
+        const closingYear = Number(closingDate.slice(0, 4))
+        let date: string | null = null
+        for (const year of [closingYear, closingYear - 1, closingYear - 2]) {
+          const lastDay = new Date(year, month, 0).getDate()
+          const original = `${year}-${String(month).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`
+          const candidate = addMonthsISO(original, installment - 1)
+          if (candidate <= closingDate) {
+            date = candidate
+            break
+          }
+        }
+        if (!date) {
+          skipped++
+          continue
+        }
+        const type = signed < 0 ? 'income' : 'expense'
+        const normalizedDesc = normalizeDescription(description)
+        lines.push({
+          date,
+          statementDate: closingDate,
+          type,
+          amountCents: Math.abs(signed),
+          description,
+          cardPayment:
+            type === 'income' &&
+            (isCardPaymentDescription(description, true) ||
+              (isMovimentacao && normalizedDesc.startsWith('PAGAMENTO')))
+              ? true
+              : undefined,
+        })
+      }
+    }
+  }
+
+  if (lines.length === 0) {
+    throw new Error(
+      'Não reconheci lançamentos nesta fatura do cartão Ailos. Confira se é o PDF completo da fatura gerado pelo app da Ailos.',
+    )
+  }
+  lines.sort(
+    (a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description),
+  )
+  return {
+    format: 'ailos-card-pdf',
+    bankLabel: 'Fatura do cartão Ailos/Viacredi (PDF)',
+    accountKind: 'credit_card',
+    periodStart: lines[0].date,
+    periodEnd: closingDate,
+    initialBalanceCents:
+      previousCents === undefined ? undefined : 0 - previousCents,
+    finalBalanceCents: totalCents === undefined ? undefined : 0 - totalCents,
+    lines,
+    skippedLines: skipped,
+  }
 }
 
 // ---------------------------------------------------------- classificação
@@ -802,6 +1118,9 @@ export function rulePatternFromDescription(description: string): string {
   const withoutPrefix = normalized
     .replace(/^CARTAO (DEBITO|CREDITO) /, '')
     .replace(/^(DEBITO|CREDITO) PIX /, '')
+    // Parcela da fatura ("LOJA EXEMPLO 02 03" após normalizar): a regra é
+    // da loja, para valer também nas parcelas dos meses seguintes.
+    .replace(/\s+\d{1,2} \d{1,2}$/, '')
     .trim()
   return withoutPrefix.slice(0, 40).trim()
 }

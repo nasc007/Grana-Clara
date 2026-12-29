@@ -41,7 +41,10 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
   duplicar); no OFX a deduplicação usa o FITID estável do banco, então
   reimportar o mesmo arquivo ou um período maior sobreposto nunca duplica
 - ✅ Importação da fatura do cartão de crédito em OFX (envelope
-  `CCSTMTRS`, ex.: Nubank) para conta do tipo cartão: compra conta como
+  `CCSTMTRS`, ex.: Nubank) e em PDF da fatura do cartão Ailos/Viacredi
+  (único arquivo que o app da Ailos gera para o cartão; lançamentos em
+  duas colunas, parcela `i/N` da fatura sem gerar série duplicada e
+  conferência contra o total da fatura), para conta do tipo cartão: compra conta como
   despesa no mês da compra e aumenta a fatura/limite usado, estorno baixa
   a fatura, e o pagamento da fatura só baixa o saldo do cartão — não conta
   como receita, e o pagamento saindo da conta corrente também não conta
@@ -50,7 +53,6 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
   Como o banco só exporta a fatura que já fechou, durante o mês as
   compras são lançadas pelo botão + na conta cartão (ou parcelado) e, ao
   importar a fatura fechada, caem como duvidoso para mesclar sem duplicar.
-  Fatura do cartão Ailos ainda não mapeada: falta um arquivo de exemplo
 - ✅ Deduplicação por impressão digital + contagem de ocorrências: importar
   o extrato do mês inteiro toda semana nunca duplica valores; transações
   idênticas legítimas entram uma vez cada; edições do usuário em lançamento

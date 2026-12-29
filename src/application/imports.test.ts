@@ -8,7 +8,12 @@ import {
   updateTransaction,
 } from './finance'
 import { accountBalanceCents } from '../domain/finance'
-import { parseAilosCsv, parseOfx } from '../domain/import'
+import {
+  parseAilosCardPdfCells,
+  parseAilosCsv,
+  parseOfx,
+  type PdfCell,
+} from '../domain/import'
 import {
   buildPreview,
   categorizeReviewItem,
@@ -553,5 +558,85 @@ describe('fatura aberta lançada à mão → fatura fechada importada', () => {
     const again = await buildPreview(profile.id, card.id, parseOfx(CARD_OFX))
     expect(again.duplicateCount).toBe(3)
     expect(again.newCount).toBe(0)
+  })
+})
+
+describe('importação da fatura do cartão Ailos (PDF)', () => {
+  // Fixture fictícia mínima, mesma estrutura do PDF real — sem dados reais.
+  const cells: PdfCell[] = [
+    { page: 0, x: 39, y: 610, text: 'RESUMO DA FATURA' },
+    { page: 0, x: 42, y: 594, text: 'DATA DE FECHAMENTO DA FATURA' },
+    { page: 0, x: 227, y: 594, text: '11/12/2026' },
+    { page: 0, x: 42, y: 575, text: 'FATURA ANTERIOR' },
+    { page: 0, x: 238, y: 575, text: '500,00' },
+    { page: 0, x: 42, y: 468, text: 'SALDO TOTAL' },
+    { page: 0, x: 232, y: 468, text: '= 300,00' },
+    { page: 1, x: 21, y: 754, text: 'LANÇAMENTOS - AILOS MASTERCARD EXEMPLO' },
+    { page: 1, x: 26, y: 728, text: 'MOVIMENTAÇÕES DA CONTA' },
+    { page: 1, x: 68, y: 693, text: 'PAGAMENTO-BOLETO' },
+    { page: 1, x: 26, y: 689, text: '10 NOV' },
+    { page: 1, x: 237, y: 689, text: '-R$ 500,00' },
+    { page: 1, x: 68, y: 685, text: 'INTERNET' },
+    { page: 1, x: 26, y: 614, text: 'DATA' },
+    { page: 1, x: 68, y: 614, text: 'DESCRIÇÃO' },
+    { page: 1, x: 68, y: 580, text: 'SUPERMERCADO EXEMPLO' },
+    { page: 1, x: 26, y: 576, text: '05 DEZ' },
+    { page: 1, x: 172, y: 576, text: 'BLUMENAU' },
+    { page: 1, x: 242, y: 576, text: 'R$ 300,00' },
+  ]
+
+  it('exige conta cartão, importa sem dupla contagem e reimportar não duplica', async () => {
+    const { profile, account } = await setup()
+    const statement = parseAilosCardPdfCells(cells)
+    await expect(
+      buildPreview(profile.id, account.id, statement),
+    ).rejects.toThrow(/fatura de um cartão/)
+
+    const card = await createAccount(profile.id, {
+      name: 'Cartão Ailos Exemplo',
+      type: 'credit_card',
+      color: '#8B5CF6',
+      icon: 'credit-card',
+      initialBalanceCents: -50_000, // fatura anterior em aberto
+      initialBalanceDate: '2026-11-01',
+      creditLimitCents: 500_000,
+    })
+    const preview = await buildPreview(profile.id, card.id, statement)
+    expect(preview.newCount).toBe(2)
+    const result = await confirmImport(profile.id, 'fatura.pdf', preview)
+    expect(result.createdCount).toBe(2)
+    expect(result.record.format).toBe('ailos-card-pdf')
+    expect(result.record.balanceCheck).toBe('ok')
+    const txs = await listTransactions(profile.id)
+    expect(accountBalanceCents(card, txs)).toBe(-30_000)
+    const pagamento = txs.find((tx) => tx.cardPayment)!
+    expect(pagamento.type).toBe('income')
+    expect(pagamento.categoryId).toBeUndefined()
+
+    const again = await buildPreview(
+      profile.id,
+      card.id,
+      parseAilosCardPdfCells(cells),
+    )
+    expect(again.duplicateCount).toBe(2)
+    expect(again.newCount).toBe(0)
+
+    // Outro perfil não enxerga nada desta importação.
+    const other = await createProfile({ name: 'Outra Pessoa' })
+    const otherCard = await createAccount(other.id, {
+      name: 'Cartão Exemplo',
+      type: 'credit_card',
+      color: '#8B5CF6',
+      icon: 'credit-card',
+      initialBalanceCents: 0,
+      initialBalanceDate: '2026-12-01',
+    })
+    const otherPreview = await buildPreview(
+      other.id,
+      otherCard.id,
+      parseAilosCardPdfCells(cells),
+    )
+    expect(otherPreview.newCount).toBe(2)
+    expect(await listTransactions(other.id)).toHaveLength(0)
   })
 })

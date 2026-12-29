@@ -157,7 +157,7 @@ export function ImportScreen({
       setError(
         err instanceof Error
           ? err.message
-          : 'Não consegui ler este arquivo. Tente o OFX do banco ou o CSV da Ailos.',
+          : 'Não consegui ler este arquivo. Tente o OFX do banco, o CSV da Ailos ou o PDF da fatura do cartão Ailos.',
       )
     } finally {
       setBusy(false)
@@ -237,12 +237,12 @@ export function ImportScreen({
         <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
           Conta corrente: Nubank em OFX ou Ailos/Viacredi em CSV
           (recomendado) ou PDF. Cartão de crédito: OFX da fatura (ex.:
-          Nubank), importado para uma conta do tipo cartão — a compra conta
-          como despesa no mês da compra e o pagamento da fatura só baixa a
-          fatura, sem contar como gasto de novo. A fatura do cartão Ailos
-          ainda não foi mapeada (precisamos de um arquivo de exemplo). O
-          arquivo é lido só neste aparelho e pode importar o mês inteiro
-          toda semana: o que já entrou é reconhecido e nunca duplica.
+          Nubank) ou PDF da fatura do cartão Ailos, importado para uma
+          conta do tipo cartão — a compra conta como despesa no mês da
+          compra e o pagamento da fatura só baixa a fatura, sem contar
+          como gasto de novo. O arquivo é lido só neste aparelho e pode
+          importar o mês inteiro toda semana: o que já entrou é
+          reconhecido e nunca duplica.
         </p>
 
         {accounts.length === 0 ? (
@@ -282,7 +282,8 @@ export function ImportScreen({
             </label>
             {selectedAccount?.type === 'credit_card' && (
               <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
-                Destino é cartão: importe o OFX da fatura. Compras entram
+                Destino é cartão: importe o OFX da fatura ou o PDF da
+                fatura do cartão Ailos. Compras entram
                 como despesa e aumentam a fatura; estorno baixa a fatura;
                 pagamento da fatura não vira receita. O banco só libera o
                 arquivo da fatura que já fechou — durante o mês, lance as

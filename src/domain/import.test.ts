@@ -327,3 +327,209 @@ describe('parse OFX de cartão de crédito', () => {
     expect(checking.lines[1].cardPayment).toBeUndefined()
   })
 })
+
+/**
+ * Fixture fictícia da fatura do cartão Ailos em PDF (células posicionadas,
+ * mesma estrutura do arquivo real: resumo + lançamentos em duas colunas) —
+ * nenhum dado real.
+ */
+import {
+  looksLikeAilosCardFatura,
+  parseAilosCardPdfCells,
+  type PdfCell,
+} from './import'
+
+function cell(page: number, x: number, y: number, text: string): PdfCell {
+  return { page, x, y, text }
+}
+
+function ailosFaturaCells(
+  closing = '11/12/2026',
+  parcela = '02/03',
+  total = '= 700,00',
+): PdfCell[] {
+  return [
+    // Página de resumo
+    cell(0, 39, 610, 'RESUMO DA FATURA'),
+    cell(0, 42, 594, 'DATA DE FECHAMENTO DA FATURA'),
+    cell(0, 227, 594, closing),
+    cell(0, 42, 575, 'FATURA ANTERIOR'),
+    cell(0, 238, 575, '800,00'),
+    cell(0, 42, 560, 'PAGAMENTOS RECEBIDOS'),
+    cell(0, 234, 560, '- 800,00'),
+    cell(0, 42, 468, 'SALDO TOTAL'),
+    cell(0, 232, 468, total),
+    // Página de lançamentos, coluna esquerda: movimentações + compras
+    cell(1, 21, 754, 'LANÇAMENTOS - AILOS MASTERCARD EXEMPLO'),
+    cell(1, 303, 732, 'DATA'),
+    cell(1, 345, 732, 'DESCRIÇÃO'),
+    cell(1, 453, 732, 'CIDADE'),
+    cell(1, 507, 732, 'VALOR EM R$'),
+    cell(1, 26, 728, 'MOVIMENTAÇÕES DA CONTA'),
+    cell(1, 68, 707, 'SALDO ANTERIOR'),
+    cell(1, 238, 707, 'R$ 800,00'),
+    cell(1, 68, 693, 'ANUIDADE MASTERCARD'),
+    cell(1, 26, 689, '01 DEZ'),
+    cell(1, 242, 689, 'R$ 20,00'),
+    cell(1, 68, 685, '(2026) 01/12'),
+    cell(1, 68, 675, 'DESC ANUIDADE POR USO'),
+    cell(1, 26, 671, '01 DEZ'),
+    cell(1, 243, 671, '-R$ 10,00'),
+    cell(1, 68, 667, 'MES'),
+    cell(1, 68, 657, 'PAGAMENTO-BOLETO'),
+    cell(1, 26, 653, '10 NOV'),
+    cell(1, 237, 653, '-R$ 800,00'),
+    cell(1, 68, 649, 'INTERNET'),
+    cell(1, 26, 614, 'DATA'),
+    cell(1, 68, 614, 'DESCRIÇÃO'),
+    cell(1, 176, 614, 'CIDADE'),
+    cell(1, 230, 614, 'VALOR EM R$'),
+    cell(1, 26, 597, 'PESSOA EXEMPLO'),
+    cell(1, 246, 597, '1234'),
+    // Compra à vista, descrição na linha acima
+    cell(1, 68, 580, 'SUPERMERCADO EXEMPLO'),
+    cell(1, 26, 576, '05 DEZ'),
+    cell(1, 172, 576, 'BLUMENAU'),
+    cell(1, 242, 576, 'R$ 300,00'),
+    // Compra parcelada: descrição acima, parcela abaixo
+    cell(1, 68, 562, 'LOJA EXEMPLO'),
+    cell(1, 26, 558, '20 OUT'),
+    cell(1, 172, 558, 'BLUMENAU'),
+    cell(1, 242, 558, 'R$ 200,00'),
+    cell(1, 68, 554, parcela),
+    // Compra curta em uma linha, parcela no fim da descrição
+    cell(1, 26, 540, '15 NOV'),
+    cell(1, 68, 540, 'FARMACIA EXEMPLO          01/02'),
+    cell(1, 172, 540, 'BLUMENAU'),
+    cell(1, 240, 540, 'R$ 100,00'),
+    // Coluna direita: compra + estorno + total
+    cell(1, 303, 716, '08 DEZ'),
+    cell(1, 345, 716, 'RESTAURANTE EXEMPLO'),
+    cell(1, 449, 716, 'BLUMENAU'),
+    cell(1, 517, 716, 'R$ 150,00'),
+    cell(1, 303, 698, '09 DEZ'),
+    cell(1, 345, 698, 'ESTORNO LOJA EXEMPLO'),
+    cell(1, 449, 698, 'BLUMENAU'),
+    cell(1, 517, 698, '-R$ 60,00'),
+    cell(1, 303, 566, 'TOTAL DE PESSOA EXEMPLO'),
+    cell(1, 510, 566, 'R$ 700,00'),
+    cell(1, 303, 545, 'TOTAL'),
+    cell(1, 511, 545, 'R$ 700,00'),
+  ]
+}
+
+describe('parse fatura do cartão Ailos (PDF)', () => {
+  it('detecta fatura × extrato e lê movimentações e compras das duas colunas', () => {
+    const cells = ailosFaturaCells()
+    expect(looksLikeAilosCardFatura(cells)).toBe(true)
+    const statement = parseAilosCardPdfCells(cells)
+    expect(statement.format).toBe('ailos-card-pdf')
+    expect(statement.accountKind).toBe('credit_card')
+    expect(statement.bankLabel).toContain('Fatura do cartão Ailos')
+    // SALDO ANTERIOR não é lançamento; total/resumo não viram linhas.
+    expect(statement.lines).toHaveLength(8)
+    expect(statement.skippedLines).toBe(0)
+    expect(statement.periodEnd).toBe('2026-12-11')
+    expect(statement.initialBalanceCents).toBe(-80_000)
+    expect(statement.finalBalanceCents).toBe(-70_000)
+
+    const byDesc = (part: string) =>
+      statement.lines.find((line) => line.description.includes(part))!
+    expect(byDesc('ANUIDADE MASTERCARD')).toMatchObject({
+      type: 'expense',
+      amountCents: 2_000,
+      date: '2026-12-01',
+    })
+    expect(byDesc('DESC ANUIDADE')).toMatchObject({
+      type: 'income',
+      amountCents: 1_000,
+    })
+    // Pagamento da fatura anterior: baixa a fatura, não é receita.
+    expect(byDesc('PAGAMENTO-BOLETO')).toMatchObject({
+      type: 'income',
+      amountCents: 80_000,
+      cardPayment: true,
+      date: '2026-11-10',
+    })
+    expect(byDesc('SUPERMERCADO')).toMatchObject({
+      type: 'expense',
+      amountCents: 30_000,
+      date: '2026-12-05',
+      statementDate: '2026-12-11',
+    })
+    // Parcela 02/03 de compra de outubro: pertence a dezembro.
+    expect(byDesc('LOJA EXEMPLO 02/03')).toMatchObject({
+      type: 'expense',
+      amountCents: 20_000,
+      date: '2026-11-20',
+    })
+    expect(byDesc('FARMACIA')).toMatchObject({
+      type: 'expense',
+      amountCents: 10_000,
+      date: '2026-11-15',
+    })
+    expect(byDesc('RESTAURANTE')).toMatchObject({
+      type: 'expense',
+      amountCents: 15_000,
+    })
+    // Estorno baixa a fatura sem ser pagamento de fatura.
+    const estorno = byDesc('ESTORNO')
+    expect(estorno).toMatchObject({ type: 'income', amountCents: 6_000 })
+    expect(estorno.cardPayment).toBeUndefined()
+  })
+
+  it('reimportar a mesma fatura não duplica; parcela do mês seguinte entra', () => {
+    const statement = parseAilosCardPdfCells(ailosFaturaCells())
+    const existing = statement.lines.map((line) =>
+      tx({
+        accountId: 'card1',
+        origin: 'imported',
+        fingerprint: lineFingerprint('card1', line),
+        amountCents: line.amountCents,
+        type: line.type,
+        date: line.date,
+      }),
+    )
+    const again = classifyLines('card1', statement.lines, existing, {
+      manualMatchWindowDays: 45,
+    })
+    expect(again.every((l) => l.classification === 'duplicate')).toBe(true)
+
+    // Fatura de janeiro: mesma compra, parcela 03/03 — linha nova legítima.
+    const next = parseAilosCardPdfCells(
+      ailosFaturaCells('11/01/2027', '03/03', '= 200,00'),
+    )
+    const parcelaNext = next.lines.find((line) =>
+      line.description.includes('03/03'),
+    )!
+    expect(parcelaNext.date).toBe('2026-12-20')
+    const classified = classifyLines('card1', [parcelaNext], existing, {
+      manualMatchWindowDays: 45,
+    })
+    expect(classified[0].classification).toBe('new')
+  })
+
+  it('compra manual da fatura aberta vira duvidoso para mesclar', () => {
+    const statement = parseAilosCardPdfCells(ailosFaturaCells())
+    const manual = tx({
+      accountId: 'card1',
+      description: 'Mercado',
+      amountCents: 30_000,
+      date: '2026-12-06',
+    })
+    const result = classifyLines('card1', statement.lines, [manual], {
+      manualMatchWindowDays: 45,
+    })
+    const mercado = result.find((l) =>
+      l.line.description.includes('SUPERMERCADO'),
+    )!
+    expect(mercado.classification).toBe('doubtful')
+    expect(mercado.manualMatchId).toBe(manual.id)
+  })
+
+  it('regra aprendida ignora o sufixo de parcela', () => {
+    expect(rulePatternFromDescription('LOJA EXEMPLO 02/03')).toBe(
+      'LOJA EXEMPLO',
+    )
+  })
+})
