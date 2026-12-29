@@ -6,7 +6,7 @@ onde o dinheiro foi — com os dados guardados **no próprio aparelho**.
 PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
 [Preço Certo](https://github.com/nasc007/Preco-Certo).
 
-## Estado atual — Etapa 2 (contas e lançamentos)
+## Estado atual — Etapa 3 (dashboard e relatórios)
 
 - ✅ Perfil local sem login/senha: criar, trocar e editar; vários perfis no
   mesmo aparelho, cada um com dados separados
@@ -21,8 +21,15 @@ PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
 - ✅ Lista do mês financeiro (respeita o dia de início do perfil), agrupada
   por dia, com busca e filtros por tipo, conta e categoria e totais de
   entradas/saídas/resultado do período visível
-- ✅ Início com saldo total das contas e resumo do mês atual, com dados reais
-  do perfil — sem gráficos ainda (Etapa 3) e sem dados de exemplo
+- ✅ Dashboard na Início: saldo total, entradas/saídas/resultado do mês
+  financeiro com navegação ‹ ›, comparação com o mês anterior, gasto por
+  categoria em barras com % e valor, evolução acumulada do mês em gráfico,
+  pendentes a vencer, contas com saldo e lançamentos recentes
+- ✅ Aba Relatórios: período mês/trimestre/ano/personalizado, despesas e
+  receitas por categoria, movimento por conta (transferência separada),
+  entradas × saídas dos últimos 6 meses, maiores despesas e média diária;
+  exportação em PDF (imprimir/salvar, tema claro) e planilha CSV para Excel,
+  gerados no aparelho
 - ✅ Tema Claro / Escuro / Automático e paleta arrojada azul-noite `#0B1020`,
   verde-lima `#A3E635`, violeta `#8B5CF6`
 - 🚧 Importar continua tela "em construção" honesta (Etapa 4); a estrutura do
@@ -33,7 +40,6 @@ PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
 
 | Etapa | Entrega |
 |---|---|
-| 3 | Dashboard do mês e relatórios |
 | 4 | Importação de extrato (Ailos CSV/PDF, Nubank) com deduplicação — importar o mesmo extrato várias vezes nunca duplica valores |
 | 5 | Parcelas, recorrências e metas |
 | 6 | PWA instalável, offline, backup/restauração e LGPD |

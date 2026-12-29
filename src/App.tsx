@@ -5,6 +5,7 @@ import {
   FileUp,
   Home,
   ListPlus,
+  BarChart3,
   Moon,
   MoreHorizontal,
   Pencil,
@@ -45,17 +46,18 @@ import {
 import {
   AccountsSection,
   CategoriesSection,
-  HomeFinance,
   TransactionFormSheet,
   TransactionsScreen,
   type FinanceData,
 } from './finance-ui'
+import { Dashboard, ReportsScreen } from './reports-ui'
 
-type Tab = 'inicio' | 'lancamentos' | 'importar' | 'mais'
+type Tab = 'inicio' | 'lancamentos' | 'relatorios' | 'importar' | 'mais'
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof Home }> = [
   { id: 'inicio', label: 'Início', icon: Home },
   { id: 'lancamentos', label: 'Lançamentos', icon: ArrowLeftRight },
+  { id: 'relatorios', label: 'Relatórios', icon: BarChart3 },
   { id: 'importar', label: 'Importar', icon: FileUp },
   { id: 'mais', label: 'Mais', icon: MoreHorizontal },
 ]
@@ -396,18 +398,25 @@ export default function App() {
           <p className="leading-tight font-bold">{active.name}</p>
         </div>
         <span className="rounded-full bg-[#a3e635]/20 px-3 py-1 text-xs font-bold text-[#65a30d] dark:text-[#a3e635]">
-          Etapa 2
+          Etapa 3
         </span>
       </header>
 
       <main className="flex-1 space-y-4 px-5 py-4 pb-40">
         {tab === 'inicio' && (
-          <HomeFinance
+          <Dashboard
+            profile={active}
             data={finance}
-            month={financialMonthOf(todayISO(), active.monthStartDay)}
+            month={month}
+            onShiftMonth={(delta) =>
+              setMonth((current) =>
+                shiftFinancialMonth(current, active.monthStartDay, delta),
+              )
+            }
             onNewTransaction={openNewTransaction}
             onManageAccounts={() => setTab('mais')}
             onSeeTransactions={() => setTab('lancamentos')}
+            onSeeReports={() => setTab('relatorios')}
             onEditTransaction={(tx) => setTxSheet(tx)}
           />
         )}
@@ -425,6 +434,20 @@ export default function App() {
             onChanged={loadFinance}
             onNew={openNewTransaction}
             onEdit={(tx) => setTxSheet(tx)}
+          />
+        )}
+
+        {tab === 'relatorios' && (
+          <ReportsScreen
+            profile={active}
+            data={finance}
+            month={month}
+            onShiftMonth={(delta) =>
+              setMonth((current) =>
+                shiftFinancialMonth(current, active.monthStartDay, delta),
+              )
+            }
+            onEditTransaction={(tx) => setTxSheet(tx)}
           />
         )}
 
@@ -570,7 +593,7 @@ export default function App() {
         className="fixed inset-x-0 bottom-0 z-10 border-t pb-[env(safe-area-inset-bottom)]"
         style={{ background: 'var(--gc-surface)', borderColor: 'var(--gc-border)' }}
       >
-        <div className="mx-auto grid max-w-md grid-cols-4">
+        <div className="mx-auto grid max-w-md grid-cols-5">
           {TABS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
