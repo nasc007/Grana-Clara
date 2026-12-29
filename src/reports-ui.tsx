@@ -3,6 +3,8 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   CalendarClock,
+  Check,
+  Target,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -39,6 +41,8 @@ import {
   type ReportPeriodKind,
 } from './domain/reports'
 import { AccountIcon, TransactionRow, type FinanceData } from './finance-ui'
+import { setTransactionStatus } from './application/planning'
+import { goalProgress } from './domain/planning'
 import { MoneyTotals } from './money-ui'
 
 // ------------------------------------------------------------------ peças
@@ -273,6 +277,8 @@ export function Dashboard({
   onSeeTransactions,
   onSeeReports,
   onEditTransaction,
+  onChanged,
+  onManagePlanning,
 }: {
   profile: Profile
   data: FinanceData
@@ -283,6 +289,8 @@ export function Dashboard({
   onSeeTransactions: () => void
   onSeeReports: () => void
   onEditTransaction: (tx: Transaction) => void
+  onChanged?: () => Promise<void>
+  onManagePlanning?: () => void
 }) {
   const total = totalBalanceCents(data.accounts, data.transactions)
   const monthTx = transactionsInRange(data.transactions, rangeOfMonth(month))
@@ -299,6 +307,15 @@ export function Dashboard({
   const pendingTotals = periodTotals(pending)
   const recent = data.transactions.slice(0, 5)
   const today = todayISO()
+  // Projeção do mês exibido: saldo de hoje + pendentes do mês.
+  const monthPending = periodTotals(
+    monthTx.filter((tx) => tx.status === 'pending'),
+  )
+  const projected =
+    total + monthPending.pendingIncomeCents - monthPending.pendingExpenseCents
+  const activeGoals = (data.goals ?? []).filter(
+    (goal) => goal.status === 'active',
+  )
 
   return (
     <>
@@ -357,6 +374,16 @@ export function Dashboard({
             goodWhenUp={false}
           />
         </div>
+        {(monthPending.pendingIncomeCents > 0 ||
+          monthPending.pendingExpenseCents > 0) && (
+          <p className="mt-3 rounded-2xl bg-white/10 px-3 py-2 text-xs text-white/85">
+            Projeção de {month.label}: saldo de{' '}
+            <strong className="tabular-nums">{formatBRL(projected)}</strong>{' '}
+            se os pendentes do mês se confirmarem (
+            {formatBRL(monthPending.pendingIncomeCents)} a receber ·{' '}
+            {formatBRL(monthPending.pendingExpenseCents)} a pagar).
+          </p>
+        )}
       </section>
 
       {activeAccounts.length === 0 ? (
@@ -433,11 +460,11 @@ export function Dashboard({
                 style={{ borderColor: 'var(--gc-border)' }}
               >
                 {pending.slice(0, 5).map((tx) => (
-                  <li key={tx.id}>
+                  <li key={tx.id} className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => onEditTransaction(tx)}
-                      className="flex w-full items-center gap-3 py-3 text-left"
+                      className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left"
                       aria-label={`Editar pendente ${tx.description}`}
                     >
                       <span className="min-w-0 flex-1">
@@ -471,6 +498,23 @@ export function Dashboard({
                         {formatBRL(tx.amountCents)}
                       </span>
                     </button>
+                    {onChanged && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void setTransactionStatus(
+                            profile.id,
+                            tx.id,
+                            'paid',
+                          ).then(onChanged)
+                        }
+                        aria-label={`Marcar como pago: ${tx.description}`}
+                        title="Marcar como pago"
+                        className="shrink-0 rounded-full bg-[#a3e635]/25 p-2.5 text-[#65a30d] dark:text-[#a3e635]"
+                      >
+                        <Check aria-hidden size={18} strokeWidth={3} />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -479,6 +523,67 @@ export function Dashboard({
                   e mais {pending.length - 5} pendentes na aba Lançamentos.
                 </p>
               )}
+            </section>
+          )}
+
+
+          {activeGoals.length > 0 && (
+            <section className="gc-card p-5">
+              <div className="flex items-center gap-2">
+                <h3 className="flex flex-1 items-center gap-2 font-bold">
+                  <Target aria-hidden size={18} className="text-[#a3e635]" />
+                  Metas
+                </h3>
+                {onManagePlanning && (
+                  <button
+                    type="button"
+                    onClick={onManagePlanning}
+                    className="text-sm font-semibold text-[#8b5cf6]"
+                  >
+                    Gerenciar
+                  </button>
+                )}
+              </div>
+              <ul className="mt-2 space-y-3">
+                {activeGoals.slice(0, 3).map((goal) => {
+                  const progress = goalProgress(
+                    goal,
+                    (data.goalContributions ?? []).filter(
+                      (contribution) => contribution.goalId === goal.id,
+                    ),
+                    today,
+                  )
+                  return (
+                    <li key={goal.id}>
+                      <div className="flex items-baseline gap-2">
+                        <p className="min-w-0 flex-1 truncate font-semibold">
+                          {goal.name}
+                        </p>
+                        <p className="text-sm whitespace-nowrap tabular-nums" style={{ color: 'var(--gc-muted)' }}>
+                          {formatBRL(progress.savedCents)} / {formatBRL(goal.targetCents)} · {progress.percent}%
+                        </p>
+                      </div>
+                      <div
+                        className="mt-1 h-2.5 overflow-hidden rounded-full"
+                        style={{ background: 'var(--gc-surface-2)' }}
+                        role="progressbar"
+                        aria-valuenow={progress.percent}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`Progresso de ${goal.name}`}
+                      >
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${progress.percent}%`,
+                            background: goal.color,
+                          }}
+                        />
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
             </section>
           )}
 

@@ -497,8 +497,9 @@ function daysBetween(a: string, b: string): number {
 /**
  * Classifica cada linha do extrato contra o que já existe na conta:
  * - duplicate: impressão digital já existe em quantidade suficiente;
- * - doubtful: há lançamento manual equivalente (mesma conta/valor/tipo,
- *   data próxima) — o usuário decide mesclar ou importar separado;
+ * - doubtful: há lançamento manual ou previsto (parcela/recorrência
+ *   pendente) equivalente (mesma conta/valor/tipo, data próxima) — o
+ *   usuário decide mesclar ou importar separado;
  * - new: entra na confirmação.
  */
 export function classifyLines(
@@ -514,9 +515,13 @@ export function classifyLines(
   const manualPool = existing.filter(
     (tx) =>
       tx.accountId === accountId &&
-      tx.origin === 'manual' &&
       !tx.fingerprint &&
-      tx.type !== 'transfer',
+      tx.type !== 'transfer' &&
+      // Manual ou previsto da Etapa 5 (parcela/recorrência): se o extrato
+      // traz o mesmo dinheiro, é duvidoso para mesclar sem duplicar.
+      (tx.origin === 'manual' ||
+        tx.origin === 'installment' ||
+        tx.origin === 'recurring'),
   )
   const usedManual = new Set<string>()
   const seenInFile = new Map<string, number>()

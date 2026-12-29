@@ -154,6 +154,10 @@ export async function confirmImport(
               await db.transactions.put({
                 ...manual,
                 origin: 'imported',
+                // O banco confirmou: previsto (parcela/recorrência) vira
+                // pago na mescla, sem duplicar o valor.
+                status: 'paid',
+                needsReview: manual.categoryId ? undefined : manual.needsReview,
                 fingerprint: item.fingerprint,
                 documentId: line.documentId,
                 originalDescription: line.description,

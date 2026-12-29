@@ -52,6 +52,13 @@ import {
 } from './finance-ui'
 import { Dashboard, ReportsScreen } from './reports-ui'
 import { ImportScreen } from './import-ui'
+import { GoalsSection, RecurrencesSection } from './planning-ui'
+import {
+  ensureRecurringOccurrences,
+  listGoalContributions,
+  listGoals,
+  listRecurrences,
+} from './application/planning'
 
 type Tab = 'inicio' | 'lancamentos' | 'relatorios' | 'importar' | 'mais'
 
@@ -240,13 +247,26 @@ export default function App() {
 
   const loadFinance = useCallback(async () => {
     if (!active) return
-    const [accounts, transactions, cats] = await Promise.all([
-      listAccounts(active.id),
-      listTransactions(active.id),
-      listCategories(active.id),
-    ])
+    // Etapa 5: gera ocorrências de recorrência que faltam (idempotente).
+    await ensureRecurringOccurrences(active.id)
+    const [accounts, transactions, cats, recurrences, goals, goalContributions] =
+      await Promise.all([
+        listAccounts(active.id),
+        listTransactions(active.id),
+        listCategories(active.id),
+        listRecurrences(active.id),
+        listGoals(active.id),
+        listGoalContributions(active.id),
+      ])
     setCategories(cats)
-    setFinance({ accounts, transactions, categories: cats })
+    setFinance({
+      accounts,
+      transactions,
+      categories: cats,
+      recurrences,
+      goals,
+      goalContributions,
+    })
   }, [active])
 
   useEffect(() => {
@@ -385,7 +405,7 @@ export default function App() {
           <p className="leading-tight font-bold">{active.name}</p>
         </div>
         <span className="rounded-full bg-[#a3e635]/20 px-3 py-1 text-xs font-bold text-[#65a30d] dark:text-[#a3e635]">
-          Etapa 4
+          Etapa 5
         </span>
       </header>
 
@@ -405,6 +425,8 @@ export default function App() {
             onSeeTransactions={() => setTab('lancamentos')}
             onSeeReports={() => setTab('relatorios')}
             onEditTransaction={(tx) => setTxSheet(tx)}
+            onChanged={loadFinance}
+            onManagePlanning={() => setTab('mais')}
           />
         )}
 
@@ -500,6 +522,16 @@ export default function App() {
               onNewTransaction={openNewTransaction}
             />
             <CategoriesSection
+              profile={active}
+              data={finance}
+              onChanged={loadFinance}
+            />
+            <RecurrencesSection
+              profile={active}
+              data={finance}
+              onChanged={loadFinance}
+            />
+            <GoalsSection
               profile={active}
               data={finance}
               onChanged={loadFinance}

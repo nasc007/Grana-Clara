@@ -13,6 +13,7 @@ import {
   Pencil,
   PiggyBank,
   Plus,
+  Check,
   Search,
   Smartphone,
   Trash2,
@@ -50,11 +51,27 @@ import {
   updateTransaction,
   type AccountInput,
 } from './application/finance'
+import {
+  createInstallments,
+  createRecurrence,
+  deleteSeriesTransaction,
+  setTransactionStatus,
+  updateSeriesTransaction,
+  type SeriesScope,
+} from './application/planning'
+import {
+  FREQUENCY_LABELS,
+  splitInstallments,
+  type RecurrenceFrequency,
+} from './domain/planning'
 
 export interface FinanceData {
   accounts: Account[]
   transactions: Transaction[]
   categories: Category[]
+  recurrences?: import('./domain/planning').Recurrence[]
+  goals?: import('./domain/planning').Goal[]
+  goalContributions?: import('./domain/planning').GoalContribution[]
 }
 
 const ACCOUNT_ICONS: Record<string, typeof Wallet> = {
@@ -91,14 +108,14 @@ export function AccountIcon({
   )
 }
 
-function moneyClass(cents: number): string {
+export function moneyClass(cents: number): string {
   if (cents > 0) return 'text-[#65a30d] dark:text-[#a3e635]'
   if (cents < 0) return 'text-[#e11d48] dark:text-[#fb7185]'
   return ''
 }
 
 /** Folha em tela cheia no celular, com rodapé fixo: salvar e erro sempre visíveis. */
-function Sheet({
+export function Sheet({
   title,
   onClose,
   children,
@@ -151,7 +168,7 @@ function Sheet({
   )
 }
 
-function Field({
+export function Field({
   label,
   hint,
   children,
@@ -771,6 +788,7 @@ export function CategoriesSection({
                     type="button"
                     role="radio"
                     aria-checked={kind === option.id}
+                  aria-label={option.label}
                     onClick={() => setKind(option.id)}
                     className="rounded-2xl border px-3 py-3 font-semibold"
                     style={{
@@ -848,6 +866,19 @@ export function TransactionFormSheet({
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [creatingCategory, setCreatingCategory] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
+  // Etapa 5: parcelar / repetir (só lançamento novo, receita ou despesa)
+  const [plan, setPlan] = useState<'none' | 'installments' | 'recurring'>(
+    'none',
+  )
+  const [installmentCount, setInstallmentCount] = useState('2')
+  const [amountMode, setAmountMode] = useState<'total' | 'perInstallment'>(
+    'total',
+  )
+  const [frequency, setFrequency] = useState<RecurrenceFrequency>('monthly')
+  const [recurrenceEnd, setRecurrenceEnd] = useState('')
+  // Etapa 5: escopo ao editar/excluir parcela ou ocorrência de recorrência
+  const isSeries = Boolean(initial?.seriesId || initial?.recurrenceId)
+  const [scope, setScope] = useState<SeriesScope>('one')
 
   const categories = data.categories.filter(
     (category) =>
@@ -877,8 +908,41 @@ export function TransactionFormSheet({
         tags,
         status,
       }
-      if (initial) await updateTransaction(profile.id, initial.id, input)
-      else await createTransaction(profile.id, input)
+      if (initial && isSeries) {
+        await updateSeriesTransaction(profile.id, initial.id, input, scope)
+      } else if (initial) {
+        await updateTransaction(profile.id, initial.id, input)
+      } else if (plan === 'installments' && type !== 'transfer') {
+        await createInstallments(profile.id, {
+          type,
+          amountCents,
+          amountMode,
+          count: Number(installmentCount) || 0,
+          firstDate: date,
+          accountId,
+          categoryId,
+          description,
+          observation,
+          tags,
+          firstStatus: status,
+        })
+      } else if (plan === 'recurring' && type !== 'transfer') {
+        await createRecurrence(profile.id, {
+          type,
+          amountCents,
+          accountId,
+          categoryId,
+          description,
+          observation,
+          tags,
+          frequency,
+          startDate: date,
+          endDate: recurrenceEnd || undefined,
+          firstStatus: status,
+        })
+      } else {
+        await createTransaction(profile.id, input)
+      }
       setLastAccountId(profile.id, accountId)
       await onSaved()
       onClose()
@@ -891,7 +955,11 @@ export function TransactionFormSheet({
   async function remove() {
     if (!initial) return
     try {
-      await deleteTransaction(profile.id, initial.id)
+      if (isSeries) {
+        await deleteSeriesTransaction(profile.id, initial.id, scope)
+      } else {
+        await deleteTransaction(profile.id, initial.id)
+      }
       await onSaved()
       onClose()
     } catch (err) {
@@ -968,7 +1036,11 @@ export function TransactionFormSheet({
                   ? 'Salvando…'
                   : initial
                     ? 'Salvar alterações'
-                    : 'Salvar lançamento'}
+                    : plan === 'installments'
+                      ? `Salvar ${installmentCount || ''} parcelas`
+                      : plan === 'recurring'
+                        ? 'Salvar recorrência'
+                        : 'Salvar lançamento'}
               </button>
             </div>
           )}
@@ -999,6 +1071,48 @@ export function TransactionFormSheet({
             </button>
           ))}
         </div>
+
+
+        {initial && isSeries && (
+          <Field
+            label={
+              initial.seriesId
+                ? `Parcela ${initial.installmentNumber} de ${initial.installmentTotal} — aplicar edição/exclusão a:`
+                : 'Lançamento de recorrência — aplicar edição/exclusão a:'
+            }
+            hint="Data e situação só mudam neste lançamento; valor, categoria e conta seguem o escopo escolhido."
+          >
+            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Escopo da série">
+              {(
+                [
+                  { id: 'one', label: 'Só esta' },
+                  { id: 'fromHere', label: 'Esta e as próximas' },
+                  { id: 'all', label: 'Todas' },
+                ] as const
+              ).map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={scope === option.id}
+                  aria-label={option.label}
+                  onClick={() => setScope(option.id)}
+                  className="rounded-2xl border px-2 py-3 text-[13px] font-bold"
+                  style={{
+                    borderColor:
+                      scope === option.id ? '#8b5cf6' : 'var(--gc-border)',
+                    background:
+                      scope === option.id
+                        ? 'rgb(139 92 246 / 0.15)'
+                        : 'transparent',
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </Field>
+        )}
 
         <Field label="Valor (R$)">
           <input
@@ -1142,6 +1256,7 @@ export function TransactionFormSheet({
                 type="button"
                 role="radio"
                 aria-checked={status === option.id}
+                  aria-label={option.label}
                 onClick={() => setStatus(option.id)}
                 className="rounded-2xl border px-3 py-3 font-semibold"
                 style={{
@@ -1165,6 +1280,145 @@ export function TransactionFormSheet({
             como pago.
           </span>
         </Field>
+
+
+        {!initial && type !== 'transfer' && (
+          <Field label="Parcelar ou repetir?">
+            <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Parcelar ou repetir">
+              {(
+                [
+                  { id: 'none', label: 'Uma vez' },
+                  { id: 'installments', label: 'Parcelado' },
+                  { id: 'recurring', label: 'Recorrente' },
+                ] as const
+              ).map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={plan === option.id}
+                  aria-label={option.label}
+                  onClick={() => setPlan(option.id)}
+                  className="rounded-2xl border px-2 py-3 text-[13px] font-bold"
+                  style={{
+                    borderColor:
+                      plan === option.id ? '#8b5cf6' : 'var(--gc-border)',
+                    background:
+                      plan === option.id
+                        ? 'rgb(139 92 246 / 0.15)'
+                        : 'transparent',
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {plan === 'installments' && (
+              <span className="mt-3 block space-y-3">
+                <span className="grid grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="mb-1 block text-sm font-medium">
+                      Nº de parcelas
+                    </span>
+                    <input
+                      className="gc-input"
+                      type="number"
+                      min={2}
+                      max={120}
+                      value={installmentCount}
+                      onChange={(event) =>
+                        setInstallmentCount(event.target.value)
+                      }
+                      aria-label="Número de parcelas"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-sm font-medium">
+                      O valor acima é
+                    </span>
+                    <select
+                      className="gc-input"
+                      value={amountMode}
+                      onChange={(event) =>
+                        setAmountMode(
+                          event.target.value as 'total' | 'perInstallment',
+                        )
+                      }
+                      aria-label="Valor total ou por parcela"
+                    >
+                      <option value="total">o total</option>
+                      <option value="perInstallment">cada parcela</option>
+                    </select>
+                  </label>
+                </span>
+                <span
+                  className="block text-xs"
+                  style={{ color: 'var(--gc-muted)' }}
+                >
+                  {(() => {
+                    const cents = parseMoneyToCents(amount)
+                    const count = Number(installmentCount)
+                    if (!cents || cents <= 0 || count < 2 || count > 120) {
+                      return 'As parcelas vencem mês a mês a partir da data escolhida e nascem pendentes (a primeira segue a situação abaixo).'
+                    }
+                    if (amountMode === 'total') {
+                      const parts = splitInstallments(cents, count)
+                      return `${count}x de ${formatBRL(parts[0])}${parts[count - 1] !== parts[0] ? ` (última de ${formatBRL(parts[count - 1])})` : ''} · total ${formatBRL(cents)}, mês a mês a partir da data escolhida.`
+                    }
+                    return `${count}x de ${formatBRL(cents)} · total ${formatBRL(cents * count)}, mês a mês a partir da data escolhida.`
+                  })()}
+                </span>
+              </span>
+            )}
+            {plan === 'recurring' && (
+              <span className="mt-3 block space-y-3">
+                <span className="grid grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="mb-1 block text-sm font-medium">
+                      Repete
+                    </span>
+                    <select
+                      className="gc-input"
+                      value={frequency}
+                      onChange={(event) =>
+                        setFrequency(event.target.value as RecurrenceFrequency)
+                      }
+                      aria-label="Frequência da recorrência"
+                    >
+                      {(Object.keys(FREQUENCY_LABELS) as RecurrenceFrequency[]).map(
+                        (option) => (
+                          <option key={option} value={option}>
+                            {FREQUENCY_LABELS[option]}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-sm font-medium">
+                      Até (opcional)
+                    </span>
+                    <input
+                      className="gc-input"
+                      type="date"
+                      value={recurrenceEnd}
+                      onChange={(event) => setRecurrenceEnd(event.target.value)}
+                      aria-label="Data de fim da recorrência"
+                    />
+                  </label>
+                </span>
+                <span
+                  className="block text-xs"
+                  style={{ color: 'var(--gc-muted)' }}
+                >
+                  Gera os próximos 12 meses como pendentes, a partir da data
+                  escolhida. Pendente só entra no saldo quando você marcar
+                  como pago — ou quando o extrato importado confirmar.
+                </span>
+              </span>
+            )}
+          </Field>
+        )}
 
         <Field label="Tags (opcional)" hint="Separe por vírgula: viagem, trabalho, casa">
           <input
@@ -1199,10 +1453,13 @@ export function TransactionRow({
   tx,
   data,
   onTap,
+  onMarkPaid,
 }: {
   tx: Transaction
   data: FinanceData
   onTap: () => void
+  /** Marca pendente como pago em um toque, sem abrir a edição. */
+  onMarkPaid?: (tx: Transaction) => void
 }) {
   const account = data.accounts.find((item) => item.id === tx.accountId)
   const destination = data.accounts.find(
@@ -1210,11 +1467,11 @@ export function TransactionRow({
   )
   const category = data.categories.find((item) => item.id === tx.categoryId)
   return (
-    <li>
+    <li className="flex items-center gap-2">
       <button
         type="button"
         onClick={onTap}
-        className="flex w-full items-center gap-3 py-3 text-left"
+        className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left"
         aria-label={`Editar ${tx.description}`}
       >
         <span
@@ -1237,6 +1494,11 @@ export function TransactionRow({
               ? `${account?.name ?? 'Conta'} → ${destination?.name ?? 'Conta'}`
               : `${category?.name ?? 'Sem categoria'} · ${account?.name ?? 'Conta'}`}
             {tx.tags.length > 0 ? ` · ${tx.tags.map((t) => `#${t}`).join(' ')}` : ''}
+            {tx.seriesId && tx.installmentNumber
+              ? ` · parcela ${tx.installmentNumber}/${tx.installmentTotal}`
+              : tx.recurrenceId
+                ? ' · recorrente'
+                : ''}
           </span>
         </span>
         <span className="text-right">
@@ -1259,6 +1521,17 @@ export function TransactionRow({
           )}
         </span>
       </button>
+      {tx.status === 'pending' && onMarkPaid && (
+        <button
+          type="button"
+          onClick={() => onMarkPaid(tx)}
+          aria-label={`Marcar como pago: ${tx.description}`}
+          title="Marcar como pago"
+          className="shrink-0 rounded-full bg-[#a3e635]/25 p-2.5 text-[#65a30d] dark:text-[#a3e635]"
+        >
+          <Check aria-hidden size={18} strokeWidth={3} />
+        </button>
+      )}
     </li>
   )
 }
@@ -1280,8 +1553,6 @@ export function TransactionsScreen({
   onNew: () => void
   onEdit: (tx: Transaction) => void
 }) {
-  void profile
-  void onChanged
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all')
   const [accountFilter, setAccountFilter] = useState('')
@@ -1480,6 +1751,13 @@ export function TransactionsScreen({
                   tx={tx}
                   data={data}
                   onTap={() => onEdit(tx)}
+                  onMarkPaid={(pending) =>
+                    void setTransactionStatus(
+                      profile.id,
+                      pending.id,
+                      'paid',
+                    ).then(onChanged)
+                  }
                 />
               ))}
             </ul>

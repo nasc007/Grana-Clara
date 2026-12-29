@@ -6,7 +6,7 @@ onde o dinheiro foi — com os dados guardados **no próprio aparelho**.
 PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
 [Preço Certo](https://github.com/nasc007/Preco-Certo).
 
-## Estado atual — Etapa 4 (importação de extrato com deduplicação)
+## Estado atual — Etapa 5 (parcelas, recorrências e metas)
 
 - ✅ Perfil local sem login/senha: criar, trocar e editar; vários perfis no
   mesmo aparelho, cada um com dados separados
@@ -50,12 +50,26 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
 - ✅ Conferência de saldo pós-importação contra o saldo final do extrato
   (divergência é avisada, nunca corrigida em silêncio) e histórico de
   importações com desfazer (remove só o que aquela importação criou)
+- ✅ Parcelas: lançar despesa/receita parcelada em N vezes (valor total ou
+  por parcela, soma fechando os centavos na última), lançamentos mensais
+  pendentes "descrição (i/N)" na conta escolhida (cartão inclusive);
+  editar/excluir com escopo "só esta / esta e as próximas / todas"
+- ✅ Recorrências semanal/mensal/anual (aluguel, salário, assinaturas) com
+  início e fim opcional: geram ocorrências pendentes dos próximos 12 meses
+  sem duplicar ao reabrir o app; pausar/retomar/encerrar e editar o valor
+  futuro sem mexer no passado pago; marcar pendente como pago em um toque
+  na lista e no dashboard, com projeção do mês (saldo + pendentes)
+- ✅ Parcela/recorrência pendente que aparece no extrato importado cai como
+  duvidoso na prévia e mescla sem duplicar, virando pago
+- ✅ Metas com valor alvo, prazo e conta vinculada opcional: barra de
+  progresso, quanto falta e ritmo necessário por mês; aporte com conta
+  vinculada é transferência (não é receita nem despesa), sem conta
+  vinculada é só registro de progresso; concluir/arquivar meta
 
 ## Próximos passos (só com aprovação)
 
 | Etapa | Entrega |
 |---|---|
-| 5 | Parcelas, recorrências e metas |
 | 6 | PWA instalável, offline, backup/restauração e LGPD |
 
 ## Rodar localmente

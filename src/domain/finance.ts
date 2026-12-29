@@ -85,6 +85,18 @@ export interface Transaction {
   importId?: string
   /** Importado sem categoria reconhecível: fica na fila "a revisar". */
   needsReview?: boolean
+  // Etapa 5 — parcelas, recorrências e metas:
+  /** Série de parcelas a que o lançamento pertence. */
+  seriesId?: string
+  /** Número desta parcela (1..N) e total de parcelas da série. */
+  installmentNumber?: number
+  installmentTotal?: number
+  /** Recorrência que gerou o lançamento. */
+  recurrenceId?: string
+  /** Identidade da ocorrência: `${recurrenceId}:${date}`. */
+  occurrenceKey?: string
+  /** Meta a que o aporte (transferência) pertence. */
+  goalId?: string
   createdAt: string
   updatedAt: string
 }

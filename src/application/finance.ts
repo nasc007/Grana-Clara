@@ -247,7 +247,7 @@ export interface TransactionInput {
   status: TransactionStatus
 }
 
-async function validateTransactionInput(
+export async function validateTransactionInput(
   profileId: string,
   input: TransactionInput,
 ): Promise<Omit<Transaction, 'id' | 'profileId' | 'origin' | 'createdAt' | 'updatedAt'>> {
