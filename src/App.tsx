@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowLeftRight,
-  Check,
   ChevronRight,
   FileUp,
   Home,
@@ -14,7 +13,6 @@ import {
   Sun,
   SunMoon,
   UserRound,
-  Wallet,
 } from 'lucide-react'
 import {
   AVATAR_COLORS,
@@ -32,6 +30,26 @@ import {
   updateProfile,
 } from './application/profiles'
 import { applyTheme } from './theme'
+import {
+  financialMonthOf,
+  shiftFinancialMonth,
+  todayISO,
+  type FinancialMonth,
+  type Transaction,
+} from './domain/finance'
+import {
+  getLastAccountId,
+  listAccounts,
+  listTransactions,
+} from './application/finance'
+import {
+  AccountsSection,
+  CategoriesSection,
+  HomeFinance,
+  TransactionFormSheet,
+  TransactionsScreen,
+  type FinanceData,
+} from './finance-ui'
 
 type Tab = 'inicio' | 'lancamentos' | 'importar' | 'mais'
 
@@ -208,6 +226,15 @@ export default function App() {
   const [editing, setEditing] = useState(false)
   const [tab, setTab] = useState<Tab>('inicio')
   const [categories, setCategories] = useState<Category[]>([])
+  const [finance, setFinance] = useState<FinanceData>({
+    accounts: [],
+    transactions: [],
+    categories: [],
+  })
+  const [month, setMonth] = useState<FinancialMonth>(() =>
+    financialMonthOf(todayISO(), 1),
+  )
+  const [txSheet, setTxSheet] = useState<'new' | Transaction | null>(null)
 
   const refresh = useCallback(async () => {
     const all = await listProfiles()
@@ -222,10 +249,30 @@ export default function App() {
     void refresh()
   }, [refresh])
 
+  const loadFinance = useCallback(async () => {
+    if (!active) return
+    const [accounts, transactions, cats] = await Promise.all([
+      listAccounts(active.id),
+      listTransactions(active.id),
+      listCategories(active.id),
+    ])
+    setCategories(cats)
+    setFinance({ accounts, transactions, categories: cats })
+  }, [active])
+
   useEffect(() => {
     if (!active) return
-    void listCategories(active.id).then(setCategories)
-  }, [active])
+    setMonth(financialMonthOf(todayISO(), active.monthStartDay))
+    void loadFinance()
+  }, [active, loadFinance])
+
+  function openNewTransaction() {
+    if (finance.accounts.every((account) => account.archived)) {
+      setTab('mais')
+      return
+    }
+    setTxSheet('new')
+  }
 
   useEffect(() => {
     if (!active || active.theme !== 'auto') return
@@ -349,65 +396,35 @@ export default function App() {
           <p className="leading-tight font-bold">{active.name}</p>
         </div>
         <span className="rounded-full bg-[#a3e635]/20 px-3 py-1 text-xs font-bold text-[#65a30d] dark:text-[#a3e635]">
-          Etapa 1
+          Etapa 2
         </span>
       </header>
 
-      <main className="flex-1 space-y-4 px-5 py-4 pb-28">
+      <main className="flex-1 space-y-4 px-5 py-4 pb-40">
         {tab === 'inicio' && (
-          <>
-            <section className="rounded-3xl bg-gradient-to-br from-[#8b5cf6] to-[#0b1020] p-6 text-white">
-              <p className="text-sm text-white/80">Bem-vindo ao Grana Clara</p>
-              <h2 className="mt-1 text-2xl font-black">
-                Quanto entrou, quanto saiu e para onde foi.
-              </h2>
-              <p className="mt-2 text-sm text-white/80">
-                Esta é a base do app: seu perfil e suas categorias já estão
-                prontos neste aparelho.
-              </p>
-            </section>
-            <section className="gc-card p-5">
-              <h3 className="font-bold">Primeiros passos</h3>
-              <ol className="mt-3 space-y-3 text-sm">
-                <li className="flex gap-3">
-                  <Check aria-hidden className="mt-0.5 shrink-0 text-[#a3e635]" size={18} />
-                  <span><strong>Perfil criado</strong> — dados separados por pessoa, sem login.</span>
-                </li>
-                <li className="flex gap-3">
-                  <Wallet aria-hidden className="mt-0.5 shrink-0 text-[#8b5cf6]" size={18} />
-                  <span><strong>Contas e lançamentos</strong> chegam na Etapa 2.</span>
-                </li>
-                <li className="flex gap-3">
-                  <FileUp aria-hidden className="mt-0.5 shrink-0 text-[#fbbf24]" size={18} />
-                  <span><strong>Importar extrato do banco</strong> chega na Etapa 4, sem duplicar valores.</span>
-                </li>
-              </ol>
-            </section>
-            <section className="gc-card p-5">
-              <h3 className="font-bold">Categorias prontas</h3>
-              <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
-                {categories.length} categorias já cadastradas para o seu perfil.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {categories.slice(0, 8).map((category) => (
-                  <span
-                    key={category.id}
-                    className="rounded-full px-3 py-1 text-xs font-semibold"
-                    style={{ background: `${category.color}33` }}
-                  >
-                    {category.name}
-                  </span>
-                ))}
-              </div>
-            </section>
-          </>
+          <HomeFinance
+            data={finance}
+            month={financialMonthOf(todayISO(), active.monthStartDay)}
+            onNewTransaction={openNewTransaction}
+            onManageAccounts={() => setTab('mais')}
+            onSeeTransactions={() => setTab('lancamentos')}
+            onEditTransaction={(tx) => setTxSheet(tx)}
+          />
         )}
 
         {tab === 'lancamentos' && (
-          <Placeholder
-            title="Lançamentos em construção"
-            stage="Etapa 2"
-            text="Aqui você vai lançar receitas e despesas em poucos toques, com contas, categorias e busca. Nenhum valor de exemplo é mostrado como se fosse real."
+          <TransactionsScreen
+            profile={active}
+            data={finance}
+            month={month}
+            onShiftMonth={(delta) =>
+              setMonth((current) =>
+                shiftFinancialMonth(current, active.monthStartDay, delta),
+              )
+            }
+            onChanged={loadFinance}
+            onNew={openNewTransaction}
+            onEdit={(tx) => setTxSheet(tx)}
           />
         )}
 
@@ -465,6 +482,18 @@ export default function App() {
               </button>
             </section>
 
+            <AccountsSection
+              profile={active}
+              data={finance}
+              onChanged={loadFinance}
+              onNewTransaction={openNewTransaction}
+            />
+            <CategoriesSection
+              profile={active}
+              data={finance}
+              onChanged={loadFinance}
+            />
+
             <section className="gc-card p-5">
               <h3 className="font-bold">Aparência</h3>
               <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Tema">
@@ -515,6 +544,26 @@ export default function App() {
           </>
         )}
       </main>
+
+      <button
+        type="button"
+        aria-label="Novo lançamento"
+        onClick={openNewTransaction}
+        className="fixed right-5 bottom-24 z-20 flex h-16 w-16 items-center justify-center rounded-full bg-[#a3e635] text-[#0b1020] shadow-xl shadow-black/30"
+      >
+        <Plus aria-hidden size={32} strokeWidth={3} />
+      </button>
+
+      {txSheet && (
+        <TransactionFormSheet
+          profile={active}
+          data={finance}
+          initial={txSheet === 'new' ? undefined : txSheet}
+          defaultAccountId={getLastAccountId(active.id) ?? undefined}
+          onClose={() => setTxSheet(null)}
+          onSaved={loadFinance}
+        />
+      )}
 
       <nav
         aria-label="Navegação principal"

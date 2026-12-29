@@ -1,20 +1,32 @@
 import Dexie, { type Table } from 'dexie'
 import type { Category, Profile } from '../domain/profile'
+import type { Account, Transaction } from '../domain/finance'
 
 /**
  * Banco local (IndexedDB). Cada perfil tem seus dados separados por
- * `profileId` em todas as tabelas. Tabelas de contas/lançamentos entram
- * nas próximas etapas, com migração versionada.
+ * `profileId` em todas as tabelas.
+ *
+ * v1 (Etapa 1): perfis e categorias.
+ * v2 (Etapa 2): contas e lançamentos.
  */
 export class GranaClaraDb extends Dexie {
   profiles!: Table<Profile, string>
   categories!: Table<Category, string>
+  accounts!: Table<Account, string>
+  transactions!: Table<Transaction, string>
 
   constructor(name = 'grana-clara') {
     super(name)
     this.version(1).stores({
       profiles: 'id, createdAt',
       categories: 'id, profileId, [profileId+kind]',
+    })
+    this.version(2).stores({
+      profiles: 'id, createdAt',
+      categories: 'id, profileId, [profileId+kind]',
+      accounts: 'id, profileId, [profileId+archived]',
+      transactions:
+        'id, profileId, accountId, destinationAccountId, categoryId, date, [profileId+date], fingerprint',
     })
   }
 }

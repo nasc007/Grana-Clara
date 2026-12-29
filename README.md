@@ -6,23 +6,33 @@ onde o dinheiro foi — com os dados guardados **no próprio aparelho**.
 PWA mobile-first, sem login e sem servidor na v1, seguindo o mesmo padrão do
 [Preço Certo](https://github.com/nasc007/Preco-Certo).
 
-## Estado atual — Etapa 1 (base e perfil)
+## Estado atual — Etapa 2 (contas e lançamentos)
 
 - ✅ Perfil local sem login/senha: criar, trocar e editar; vários perfis no
   mesmo aparelho, cada um com dados separados
-- ✅ Avatar por iniciais e cor, moeda Real (R$), dia de início do mês financeiro
-- ✅ Categorias prontas cadastradas na criação do perfil
-- ✅ Tema Claro / Escuro / Automático (padrão automático, sem piscar tela clara)
-- ✅ Paleta arrojada: azul-noite `#0B1020`, verde-lima `#A3E635`, violeta `#8B5CF6`
-- ✅ Navegação principal: Início, Lançamentos, Importar, Mais
-- 🚧 Lançamentos e Importar são telas "em construção" honestas — sem dados de
-  exemplo apresentados como reais
+- ✅ Contas por perfil: corrente, poupança, cartão de crédito (fechamento,
+  vencimento e limite), dinheiro e investimento — criar, editar e arquivar,
+  com saldo inicial, cor e ícone; saldo atual calculado dos lançamentos pagos
+- ✅ Lançamento rápido no botão **+**: receita, despesa e transferência entre
+  contas, com valor, data, conta, categoria, descrição, tags, observação e
+  situação pago/pendente (pendente fica fora do saldo até ser confirmado)
+- ✅ Editar e excluir lançamento (com confirmação); categorias prontas +
+  criar/editar/arquivar categoria
+- ✅ Lista do mês financeiro (respeita o dia de início do perfil), agrupada
+  por dia, com busca e filtros por tipo, conta e categoria e totais de
+  entradas/saídas/resultado do período visível
+- ✅ Início com saldo total das contas e resumo do mês atual, com dados reais
+  do perfil — sem gráficos ainda (Etapa 3) e sem dados de exemplo
+- ✅ Tema Claro / Escuro / Automático e paleta arrojada azul-noite `#0B1020`,
+  verde-lima `#A3E635`, violeta `#8B5CF6`
+- 🚧 Importar continua tela "em construção" honesta (Etapa 4); a estrutura do
+  lançamento já guarda origem e campos de impressão digital/documento para a
+  deduplicação futura
 
 ## Próximos passos (só com aprovação)
 
 | Etapa | Entrega |
 |---|---|
-| 2 | Contas e lançamentos (receita, despesa, transferência, busca) |
 | 3 | Dashboard do mês e relatórios |
 | 4 | Importação de extrato (Ailos CSV/PDF, Nubank) com deduplicação — importar o mesmo extrato várias vezes nunca duplica valores |
 | 5 | Parcelas, recorrências e metas |
@@ -39,10 +49,9 @@ npm run build    # build de produção (base /Grana-Clara/)
 
 ## Publicação
 
-GitHub Pages em https://nasc007.github.io/Grana-Clara/ — o workflow está em
-[`deploy-pages.yml.txt`](deploy-pages.yml.txt) e precisa ser criado uma única
-vez em `.github/workflows/deploy-pages.yml`, com **Settings → Pages → Source:
-GitHub Actions**. Depois disso, todo push na `main` republica o app.
+GitHub Pages em https://nasc007.github.io/Grana-Clara/ — todo push na `main`
+republica o app automaticamente pelo workflow já criado no repositório
+(cópia de referência em [`deploy-pages.yml.txt`](deploy-pages.yml.txt)).
 
 ## Privacidade
 
