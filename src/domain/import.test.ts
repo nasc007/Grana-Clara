@@ -5,6 +5,8 @@ import {
   lineFingerprint,
   parseAilosCsv,
   parseAilosPdfText,
+  parseOfx,
+  rulePatternFromDescription,
   suggestCategoryId,
   type ParsedLine,
 } from './import'
@@ -170,5 +172,105 @@ describe('categorização', () => {
       { pattern: 'SUPERMERCADO EXEMPLO', categoryId: 'outros', kind: 'expense' as const },
     ]
     expect(suggestCategoryId(card, learned, categories)).toBe('outros')
+  })
+})
+
+/** Fixture fictícia OFX 1.02 SGML (estrutura do Nubank) — nenhum dado real. */
+const OFX_FIXTURE = `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:UTF-8
+CHARSET:NONE
+COMPRESSION:NONE
+OLDFILEUID:NONE
+NEWFILEUID:NONE
+
+<OFX><SIGNONMSGSRSV1><SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20261228120000[-3:BRT]<LANGUAGE>POR<FI><ORG>Banco Exemplo<FID>0001</FI></SONRS></SIGNONMSGSRSV1><BANKMSGSRSV1><STMTTRNRS><TRNUID>1<STATUS><CODE>0<SEVERITY>INFO</STATUS><STMTRS><CURDEF>BRL<BANKACCTFROM><BANKID>0001<BRANCHID>1<ACCTID>12345678<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><DTSTART>20261201000000[-3:BRT]<DTEND>20261228235959[-3:BRT]
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261202103000[-3:BRT]<TRNAMT>500.00<FITID>fit-exemplo-1<MEMO>Transferência recebida pelo Pix - PESSOA EXEMPLO - 000.000.000-00 - BANCO EXEMPLO</STMTTRN>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261203141500[-3:BRT]<TRNAMT>-150.25<FITID>fit-exemplo-2<MEMO>Compra no débito - SUPERMERCADO EXEMPLO</STMTTRN>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261204120000[-3:BRT]<TRNAMT>-50.00<FITID>fit-exemplo-3<MEMO>Transferência enviada pelo Pix</STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>1299.75<DTASOF>20261228235959[-3:BRT]</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
+
+describe('parse OFX (Nubank e genérico)', () => {
+  it('lê SGML: sinal do TRNAMT, FITID estável, período e saldo final', () => {
+    const statement = parseOfx(OFX_FIXTURE)
+    expect(statement.format).toBe('ofx')
+    expect(statement.bankLabel).toContain('Banco Exemplo')
+    expect(statement.periodStart).toBe('2026-12-01')
+    expect(statement.periodEnd).toBe('2026-12-28')
+    expect(statement.finalBalanceCents).toBe(129_975)
+    expect(statement.lines).toHaveLength(3)
+    expect(statement.lines[0]).toMatchObject({
+      type: 'income',
+      amountCents: 50_000,
+      date: '2026-12-02',
+      stableId: 'fit-exemplo-1',
+    })
+    expect(statement.lines[1]).toMatchObject({
+      type: 'expense',
+      amountCents: 15_025,
+    })
+  })
+
+  it('lê OFX 2.x XML com tags fechadas e NAME', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?><OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL</CURDEF><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT</TRNTYPE><DTPOSTED>20261205</DTPOSTED><TRNAMT>-20.00</TRNAMT><FITID>fit-xml-1</FITID><NAME>Padaria Exemplo</NAME></STMTTRN></BANKTRANLIST><LEDGERBAL><BALAMT>80.00</BALAMT></LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
+    const statement = parseOfx(xml)
+    expect(statement.lines).toHaveLength(1)
+    expect(statement.lines[0].description).toBe('Padaria Exemplo')
+    expect(statement.finalBalanceCents).toBe(8_000)
+  })
+
+  it('recusa arquivo que não é OFX', () => {
+    expect(() => parseOfx('a;b;c')).toThrow(/Não reconheci/)
+  })
+
+  it('deduplicação por FITID: mesmo arquivo e período sobreposto não duplicam', () => {
+    const statement = parseOfx(OFX_FIXTURE)
+    const existing = statement.lines.map((line) =>
+      tx({
+        origin: 'imported',
+        fingerprint: lineFingerprint('acc1', line),
+        amountCents: line.amountCents,
+        type: line.type,
+      }),
+    )
+    const again = classifyLines('acc1', statement.lines, existing)
+    expect(again.map((l) => l.classification)).toEqual([
+      'duplicate',
+      'duplicate',
+      'duplicate',
+    ])
+    // Período maior: as mesmas 3 + uma nova (FITID novo) = só a nova entra.
+    const bigger = parseOfx(
+      OFX_FIXTURE.replace(
+        '</BANKTRANLIST>',
+        '<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261229100000[-3:BRT]<TRNAMT>10.00<FITID>fit-exemplo-4<MEMO>Transferência recebida pelo Pix - OUTRA PESSOA - 111.111.111-11 - BANCO EXEMPLO</STMTTRN></BANKTRANLIST>',
+      ),
+    )
+    const overlap = classifyLines('acc1', bigger.lines, existing)
+    expect(overlap.map((l) => l.classification)).toEqual([
+      'duplicate',
+      'duplicate',
+      'duplicate',
+      'new',
+    ])
+    // Mesmo FITID com descrição alterada continua duplicado.
+    const renamed = { ...statement.lines[0], description: 'Descrição mudada' }
+    expect(classifyLines('acc1', [renamed], existing)[0].classification).toBe(
+      'duplicate',
+    )
+  })
+
+  it('Pix com contraparte gera regra pela contraparte; sem contraparte fica a revisar', () => {
+    const statement = parseOfx(OFX_FIXTURE)
+    expect(rulePatternFromDescription(statement.lines[0].description)).toBe(
+      'PESSOA EXEMPLO',
+    )
+    expect(isGenericPix(statement.lines[2].description)).toBe(true)
+    expect(rulePatternFromDescription(statement.lines[2].description)).toBe(
+      'TRANSFERENCIA ENVIADA PELO PIX',
+    )
+    expect(suggestCategoryId(statement.lines[2], [], [])).toBeUndefined()
   })
 })

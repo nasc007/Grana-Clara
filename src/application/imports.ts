@@ -5,8 +5,10 @@ import {
 import {
   classifyLines,
   extractPdfTextRows,
+  looksLikeOfx,
   normalizeDescription,
   parseAilosCsv,
+  parseOfx,
   parseAilosPdfText,
   rulePatternFromDescription,
   suggestCategoryId,
@@ -39,9 +41,22 @@ export async function parseStatementFile(file: File): Promise<ParsedStatement> {
     }
     return parseAilosPdfText(rows)
   }
-  let text = new TextDecoder('utf-8').decode(buffer)
+  // OFX de alguns bancos declara charset 1252/latin1 no cabeçalho.
+  const header = new TextDecoder('iso-8859-1').decode(buffer.slice(0, 512))
+  const declaredLatin = /CHARSET\s*:\s*(1252|ISO-8859)/i.test(header)
+  let text = new TextDecoder(declaredLatin ? 'windows-1252' : 'utf-8').decode(
+    buffer,
+  )
   if (text.includes('�')) {
     text = new TextDecoder('windows-1252').decode(buffer)
+  }
+  if (looksLikeOfx(text) || file.name.toLowerCase().endsWith('.ofx')) {
+    return parseOfx(text)
+  }
+  if (!/data do extrato/i.test(text) && !/;titulo;/i.test(text)) {
+    throw new Error(
+      'Não reconheci este arquivo. Formatos aceitos: extrato OFX (ex.: Nubank), CSV ou PDF da Ailos/Viacredi.',
+    )
   }
   return parseAilosCsv(text)
 }

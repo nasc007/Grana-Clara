@@ -34,9 +34,12 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
 - ✅ Tema Claro / Escuro / Automático e paleta arrojada azul-noite `#0B1020`,
   verde-lima `#A3E635`, violeta `#8B5CF6`
 - ✅ Importação de extrato da Ailos/Viacredi em CSV (principal) e PDF
-  (alternativo, texto extraído no aparelho, sinal pela variação do saldo),
-  com prévia em três grupos — novos, já importados ignorados e duvidosos
-  (manual equivalente, com opção de mesclar sem duplicar)
+  (alternativo, texto extraído no aparelho, sinal pela variação do saldo) e
+  do Nubank em OFX (parser OFX genérico, SGML ou XML, com detecção
+  automática do formato), com prévia em três grupos — novos, já importados
+  ignorados e duvidosos (manual equivalente, com opção de mesclar sem
+  duplicar); no OFX a deduplicação usa o FITID estável do banco, então
+  reimportar o mesmo arquivo ou um período maior sobreposto nunca duplica
 - ✅ Deduplicação por impressão digital + contagem de ocorrências: importar
   o extrato do mês inteiro toda semana nunca duplica valores; transações
   idênticas legítimas entram uma vez cada; edições do usuário em lançamento
@@ -47,8 +50,6 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
 - ✅ Conferência de saldo pós-importação contra o saldo final do extrato
   (divergência é avisada, nunca corrigida em silêncio) e histórico de
   importações com desfazer (remove só o que aquela importação criou)
-- 🚧 Nubank entra quando o formato for mapeado a partir de um arquivo de
-  exemplo; a arquitetura de importadores já está pronta
 
 ## Próximos passos (só com aprovação)
 

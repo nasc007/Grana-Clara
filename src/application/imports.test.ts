@@ -8,7 +8,7 @@ import {
   updateTransaction,
 } from './finance'
 import { accountBalanceCents } from '../domain/finance'
-import { parseAilosCsv } from '../domain/import'
+import { parseAilosCsv, parseOfx } from '../domain/import'
 import {
   buildPreview,
   categorizeReviewItem,
@@ -224,5 +224,73 @@ describe('importação com deduplicação', () => {
     await expect(
       buildPreview(other.id, account.id, statement),
     ).rejects.toThrow(/conta deste perfil/)
+  })
+})
+
+/** Fixture fictícia OFX (estrutura do Nubank) — nenhum dado real. */
+const OFX = `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+ENCODING:UTF-8
+CHARSET:NONE
+
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKTRANLIST><DTSTART>20261201<DTEND>20261228
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261202103000[-3:BRT]<TRNAMT>500.00<FITID>fit-app-1<MEMO>Transferência recebida pelo Pix - PESSOA EXEMPLO - 000.000.000-00 - BANCO EXEMPLO</STMTTRN>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261203141500[-3:BRT]<TRNAMT>-150.25<FITID>fit-app-2<MEMO>Compra no débito - SUPERMERCADO EXEMPLO</STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>1349.75<DTASOF>20261228</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
+
+describe('importação OFX (Nubank)', () => {
+  it('importa, confere saldo, reimporta sem duplicar e período maior só traz novos', async () => {
+    const { profile, account } = await setup()
+    const statement = parseOfx(OFX)
+    const preview1 = await buildPreview(profile.id, account.id, statement)
+    expect(preview1.newCount).toBe(2)
+    const result1 = await confirmImport(profile.id, 'extrato.ofx', preview1)
+    expect(result1.createdCount).toBe(2)
+    expect(result1.record.format).toBe('ofx')
+    // Saldo inicial 1.000,00 + 500,00 - 150,25 = 1.349,75 do LEDGERBAL.
+    expect(result1.record.balanceCheck).toBe('ok')
+
+    const preview2 = await buildPreview(profile.id, account.id, statement)
+    expect(preview2.newCount).toBe(0)
+    expect(preview2.duplicateCount).toBe(2)
+    const result2 = await confirmImport(profile.id, 'extrato.ofx', preview2)
+    expect(result2.createdCount).toBe(0)
+    expect(await listTransactions(profile.id)).toHaveLength(2)
+
+    const bigger = parseOfx(
+      OFX.replace(
+        '</BANKTRANLIST>',
+        '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261229100000[-3:BRT]<TRNAMT>-10.00<FITID>fit-app-3<MEMO>Compra no débito - PADARIA EXEMPLO</STMTTRN></BANKTRANLIST>',
+      ),
+    )
+    const preview3 = await buildPreview(profile.id, account.id, bigger)
+    expect(preview3.duplicateCount).toBe(2)
+    expect(preview3.newCount).toBe(1)
+  })
+
+  it('separação por perfil: outro perfil não enxerga nem reaproveita a importação', async () => {
+    const { profile, account } = await setup()
+    const statement = parseOfx(OFX)
+    await confirmImport(
+      profile.id,
+      'extrato.ofx',
+      await buildPreview(profile.id, account.id, statement),
+    )
+    const other = await createProfile({ name: 'Outra Pessoa' })
+    await expect(buildPreview(other.id, account.id, statement)).rejects.toThrow(
+      /conta deste perfil/,
+    )
+    const otherAccount = await createAccount(other.id, {
+      name: 'Nubank Exemplo',
+      type: 'checking',
+      color: '#8B5CF6',
+      icon: 'landmark',
+      initialBalanceCents: 100_000,
+      initialBalanceDate: '2026-12-01',
+    })
+    const preview = await buildPreview(other.id, otherAccount.id, statement)
+    expect(preview.newCount).toBe(2)
+    expect(await listTransactions(other.id)).toHaveLength(0)
   })
 })

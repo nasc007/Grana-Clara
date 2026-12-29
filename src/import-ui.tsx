@@ -98,7 +98,7 @@ export function ImportScreen({
       setError(
         err instanceof Error
           ? err.message
-          : 'Não consegui ler este arquivo. Tente o extrato CSV da Ailos.',
+          : 'Não consegui ler este arquivo. Tente o OFX do banco ou o CSV da Ailos.',
       )
     } finally {
       setBusy(false)
@@ -176,7 +176,8 @@ export function ImportScreen({
           Importar extrato
         </h2>
         <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
-          Ailos/Viacredi em CSV (recomendado) ou PDF. O arquivo é lido só
+          Nubank em OFX ou Ailos/Viacredi em CSV (recomendado) ou PDF. O
+          arquivo é lido só
           neste aparelho. Pode importar o extrato do mês inteiro toda
           semana: o que já entrou é reconhecido e nunca duplica.
         </p>
@@ -185,7 +186,7 @@ export function ImportScreen({
           <div className="mt-4">
             <p className="text-sm">
               Primeiro crie a conta que vai receber o extrato (ex.: sua conta
-              da Ailos, com o saldo de hoje).
+              do banco, com o saldo de hoje).
             </p>
             <button
               type="button"
@@ -218,12 +219,12 @@ export function ImportScreen({
             </label>
             <label className="mt-3 block">
               <span className="mb-1 block text-sm font-medium">
-                Arquivo do extrato (.csv ou .pdf)
+                Arquivo do extrato (.ofx, .csv ou .pdf)
               </span>
               <input
                 className="gc-input"
                 type="file"
-                accept=".csv,.pdf,text/csv,application/pdf"
+                accept=".ofx,.csv,.pdf,application/x-ofx,text/csv,application/pdf"
                 disabled={busy}
                 onChange={(event) => void handleFile(event.target.files?.[0])}
               />

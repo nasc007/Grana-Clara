@@ -10,7 +10,7 @@
 
 import { parseMoneyToCents, type Transaction } from './finance'
 
-export type StatementFormat = 'ailos-csv' | 'ailos-pdf'
+export type StatementFormat = 'ailos-csv' | 'ailos-pdf' | 'ofx'
 
 export interface ParsedLine {
   /** Data real da transação (AAAA-MM-DD) — vira a data do lançamento. */
@@ -23,6 +23,12 @@ export interface ParsedLine {
   description: string
   /** ID do Pix ou documento do cartão, quando o banco fornece. */
   documentId?: string
+  /**
+   * ID estável e único da transação no banco (FITID do OFX). Quando existe,
+   * a deduplicação usa só ele: reimportar o mesmo arquivo — ou um período
+   * maior sobreposto — nunca duplica, mesmo se a descrição mudar.
+   */
+  stableId?: string
   /** Saldo após a linha, quando o formato fornece (PDF). */
   balanceAfterCents?: number
 }
@@ -56,6 +62,7 @@ export function normalizeDescription(text: string): string {
  * normalizada e documento/ID quando existe.
  */
 export function lineFingerprint(accountId: string, line: ParsedLine): string {
+  if (line.stableId) return [accountId, 'fitid', line.stableId].join('|')
   return [
     accountId,
     line.statementDate,
@@ -185,6 +192,97 @@ export function parseAilosCsv(text: string): ParsedStatement {
     periodEnd: statementDates[statementDates.length - 1],
     initialBalanceCents,
     finalBalanceCents: finalBalanceCents ?? lastDayBalance,
+    lines,
+    skippedLines: skipped,
+  }
+}
+
+/** Valor de uma tag-folha OFX, em SGML (sem fechamento) ou XML (com). */
+function ofxTagValue(block: string, tag: string): string | undefined {
+  const match = block.match(new RegExp(`<${tag}>([^<]*)`, 'i'))
+  if (!match) return undefined
+  const value = match[1]
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .trim()
+  return value || undefined
+}
+
+/** Data OFX AAAAMMDD[HHMMSS][.fff][fuso] -> AAAA-MM-DD (data do banco). */
+function ofxDateToISO(text: string | undefined): string | null {
+  const match = (text ?? '').trim().match(/^(\d{4})(\d{2})(\d{2})/)
+  if (!match) return null
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  return `${match[1]}-${match[2]}-${match[3]}`
+}
+
+/** O texto parece um arquivo OFX (cabeçalho SGML ou tag raiz)? */
+export function looksLikeOfx(text: string): boolean {
+  return /OFXHEADER\s*:/i.test(text.slice(0, 512)) || /<OFX[\s>]/i.test(text)
+}
+
+/**
+ * Interpreta extrato OFX (1.x SGML, como o do Nubank, ou 2.x XML):
+ * STMTTRN com TRNTYPE/DTPOSTED/TRNAMT/FITID/MEMO/NAME, saldo final em
+ * LEDGERBAL/BALAMT e período em DTSTART/DTEND. O sinal vem do TRNAMT e o
+ * FITID vira o ID estável de deduplicação. Genérico para outros bancos
+ * que exportam OFX de conta corrente ou cartão.
+ */
+export function parseOfx(text: string): ParsedStatement {
+  if (!looksLikeOfx(text)) {
+    throw new Error(
+      'Não reconheci este arquivo como OFX. Confira se é o extrato .ofx do banco.',
+    )
+  }
+  const lines: ParsedLine[] = []
+  let skipped = 0
+  const blocks = text.split(/<STMTTRN>/i).slice(1)
+  for (const rawBlock of blocks) {
+    const block = rawBlock.split(/<\/STMTTRN>|<STMTTRN>/i)[0]
+    const amount = parseMoneyToCents(ofxTagValue(block, 'TRNAMT') ?? '')
+    const date = ofxDateToISO(ofxTagValue(block, 'DTPOSTED'))
+    if (amount === null || amount === 0 || !date) {
+      skipped++
+      continue
+    }
+    const memo = ofxTagValue(block, 'MEMO')
+    const name = ofxTagValue(block, 'NAME')
+    const description =
+      memo && name && !memo.toUpperCase().includes(name.toUpperCase())
+        ? `${memo} - ${name}`
+        : (memo ?? name ?? 'Lançamento do extrato')
+    const fitid = ofxTagValue(block, 'FITID')
+    lines.push({
+      date,
+      statementDate: date,
+      type: amount > 0 ? 'income' : 'expense',
+      amountCents: Math.abs(amount),
+      description,
+      documentId: fitid,
+      stableId: fitid,
+    })
+  }
+  if (lines.length === 0) {
+    throw new Error(
+      'Não reconheci lançamentos neste OFX. Confira se é o extrato da conta (não o de outro produto).',
+    )
+  }
+  const ledgerBlock = text.split(/<LEDGERBAL>/i)[1] ?? ''
+  const finalBalanceCents =
+    parseMoneyToCents(ofxTagValue(ledgerBlock, 'BALAMT') ?? '') ?? undefined
+  const dates = lines.map((line) => line.statementDate).sort()
+  const org = ofxTagValue(text, 'ORG')
+  return {
+    format: 'ofx',
+    bankLabel: org ? `Extrato OFX — ${org}` : 'Extrato OFX',
+    periodStart: ofxDateToISO(ofxTagValue(text, 'DTSTART')) ?? dates[0],
+    periodEnd: ofxDateToISO(ofxTagValue(text, 'DTEND')) ?? dates[dates.length - 1],
+    finalBalanceCents,
     lines,
     skippedLines: skipped,
   }
@@ -484,6 +582,7 @@ export const SEED_RULES: ReadonlyArray<{
   { pattern: 'PREVIDENCI', categoryName: 'Previdência e investimentos', kind: 'expense' },
   { pattern: 'SALARIO', categoryName: 'Salário', kind: 'income' },
   { pattern: 'DEVOLUCAO', categoryName: 'Reembolsos', kind: 'income' },
+  { pattern: 'RENDIMENTO', categoryName: 'Rendimentos', kind: 'income' },
 ]
 
 /** Pix genérico sem contraparte: não dá para categorizar sozinho. */
@@ -495,7 +594,11 @@ export function isGenericPix(description: string): boolean {
       normalized.includes('RECEBIMENTO EXTERNO PIX') ||
       normalized.includes('RECEBIMENTO AILOS PIX') ||
       normalized === 'DEBITO PIX' ||
-      normalized === 'CREDITO PIX')
+      normalized === 'CREDITO PIX' ||
+      // Nubank sem contraparte: só o tipo, nada depois do "Pix".
+      /^TRANSFERENCIA (ENVIADA|RECEBIDA) PELO PIX( VIA OPEN BANKING)?$/.test(
+        normalized,
+      ))
   )
 }
 
@@ -534,6 +637,21 @@ export function suggestCategoryId(
 
 /** Trecho sugerido para virar regra aprendida a partir da descrição. */
 export function rulePatternFromDescription(description: string): string {
+  // Formato "Tipo - Contraparte/Estabelecimento - ...": a regra útil é a
+  // contraparte (Nubank: Pix e compra no débito vêm assim).
+  const segments = description.split(' - ').map((part) => part.trim())
+  if (segments.length >= 2 && segments[1]) {
+    const counterparty = normalizeDescription(segments[1])
+    if (
+      counterparty &&
+      !isGenericPix(description) &&
+      !/^(PAGAMENTO|RECEBIMENTO) (EXTERNO|AILOS) PIX$/.test(counterparty)
+    ) {
+      return counterparty.slice(0, 40).trim()
+    }
+    // Pix genérico: cai no padrão completo abaixo, para categorizar os
+    // iguais da fila de uma vez (comportamento da Etapa 4).
+  }
   const normalized = normalizeDescription(description)
   const withoutPrefix = normalized
     .replace(/^CARTAO (DEBITO|CREDITO) /, '')
