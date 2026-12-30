@@ -35,13 +35,20 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
   gerados no aparelho
 - ✅ Tema Claro / Escuro / Automático e paleta arrojada azul-noite `#0B1020`,
   verde-lima `#A3E635`, violeta `#8B5CF6`
-- ✅ Importação de extrato da Ailos/Viacredi em CSV (principal) e PDF
+- ✅ Importação de extrato da Ailos/Viacredi em CSV (principal), PDF
   (alternativo, texto extraído no aparelho, sinal pela variação do saldo) e
-  do Nubank em OFX (parser OFX genérico, SGML ou XML, com detecção
-  automática do formato), com prévia em três grupos — novos, já importados
+  OFX, e do Nubank em OFX (parser OFX genérico, SGML ou XML, com detecção
+  automática do formato; a direção vem do `TRNTYPE`, porque há OFX com
+  valor sempre positivo, e a linha "SALDO ANTERIOR" vira saldo inicial, não
+  lançamento), com prévia em três grupos — novos, já importados
   ignorados e duvidosos (manual equivalente, com opção de mesclar sem
-  duplicar); no OFX a deduplicação usa o FITID estável do banco, então
-  reimportar o mesmo arquivo ou um período maior sobreposto nunca duplica
+  duplicar); no OFX a deduplicação usa o FITID estável do banco quando ele
+  existe, então reimportar o mesmo arquivo ou um período maior sobreposto
+  nunca duplica. Trava de sinais: se o saldo inicial/final do arquivo só
+  fecha invertendo entradas e saídas, a prévia bloqueia e oferece inverter
+  e conferir de novo, em vez de importar invertido em silêncio; importação
+  já feita com sinal trocado se corrige desfazendo no histórico e
+  reimportando o mesmo arquivo
 - ✅ Importação da fatura do cartão de crédito em OFX (envelope
   `CCSTMTRS`, ex.: Nubank) e em PDF da fatura do cartão Ailos/Viacredi
   (único arquivo que o app da Ailos gera para o cartão; lançamentos em

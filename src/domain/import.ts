@@ -277,6 +277,15 @@ export function isCardPaymentDescription(
  * CREDIT = estorno ou pagamento da fatura (baixa a fatura). O saldo final
  * (LEDGERBAL) vira negativo = fatura em aberto, como no saldo da conta
  * cartão do app.
+ *
+ * Conta corrente: o TRNTYPE também manda. Há emissor (OFX da Ailos/
+ * Viacredi, conferido em arquivo real em 30/12/2026) que traz o TRNAMT
+ * sempre positivo, com vírgula decimal, uma BANKTRANLIST por dia, a
+ * primeira linha sendo "SALDO ANTERIOR" (não é lançamento: é o saldo
+ * inicial, com sinal) e o saldo final em BANKINFO/BALAMT, sem LEDGERBAL.
+ * Usar o sinal do TRNAMT ali importava débito como entrada. No Nubank o
+ * TRNAMT já vem com sinal coerente com o TRNTYPE, então a regra pelo
+ * TRNTYPE vale para os dois. Sem TRNTYPE reconhecível, vale o sinal.
  */
 export function parseOfx(text: string): ParsedStatement {
   if (!looksLikeOfx(text)) {
@@ -291,12 +300,13 @@ export function parseOfx(text: string): ParsedStatement {
     /<CCSTMTTRN[\s>]/i.test(text)
   const lines: ParsedLine[] = []
   let skipped = 0
+  let initialBalanceCents: number | undefined
   const blocks = text.split(/<(?:CC)?STMTTRN>/i).slice(1)
   for (const rawBlock of blocks) {
     const block = rawBlock.split(/<\/(?:CC)?STMTTRN>|<(?:CC)?STMTTRN>/i)[0]
     const amount = parseMoneyToCents(ofxTagValue(block, 'TRNAMT') ?? '')
     const date = ofxDateToISO(ofxTagValue(block, 'DTPOSTED'))
-    if (amount === null || amount === 0 || !date) {
+    if (amount === null || !date) {
       skipped++
       continue
     }
@@ -306,7 +316,23 @@ export function parseOfx(text: string): ParsedStatement {
       memo && name && !memo.toUpperCase().includes(name.toUpperCase())
         ? `${memo} - ${name}`
         : (memo ?? name ?? 'Lançamento do extrato')
-    const fitid = ofxTagValue(block, 'FITID')
+    if (
+      !isCard &&
+      /^(SALDO ANTERIOR|SALDO INICIAL)$/.test(normalizeDescription(description))
+    ) {
+      // Linha de saldo, não lançamento: o valor (com sinal) é o saldo
+      // inicial do período, usado na conferência de sinais/saldo.
+      if (initialBalanceCents === undefined) initialBalanceCents = amount
+      continue
+    }
+    if (amount === 0) {
+      skipped++
+      continue
+    }
+    const rawFitid = ofxTagValue(block, 'FITID')
+    // FITID vazio ou "0" não identifica nada: sem ID estável, a
+    // deduplicação cai na impressão digital completa da linha.
+    const fitid = rawFitid && rawFitid !== '0' ? rawFitid : undefined
     const trnType = (ofxTagValue(block, 'TRNTYPE') ?? '').toUpperCase()
     let type: 'income' | 'expense'
     let cardPayment = false
@@ -327,7 +353,18 @@ export function parseOfx(text: string): ParsedStatement {
         cardPayment = true
       }
     } else {
-      type = amount > 0 ? 'income' : 'expense'
+      // Quem manda é o TRNTYPE: há OFX de conta corrente com TRNAMT
+      // sempre positivo (débito e crédito), e o sinal sozinho importava
+      // débito como entrada. Sem tipo reconhecível, vale o sinal.
+      if (
+        ['DEBIT', 'POS', 'FEE', 'SRVCHG', 'DIRECTDEBIT', 'REPEATPMT', 'CHECK', 'ATM', 'PAYMENT', 'CASH'].includes(trnType)
+      ) {
+        type = 'expense'
+      } else if (['CREDIT', 'DEP', 'DIRECTDEP', 'INT', 'DIV'].includes(trnType)) {
+        type = 'income'
+      } else {
+        type = amount > 0 ? 'income' : 'expense'
+      }
       // "Pagamento de fatura" saindo da conta corrente não é despesa nova.
       if (type === 'expense' && isCardPaymentDescription(description)) {
         cardPayment = true
@@ -350,8 +387,13 @@ export function parseOfx(text: string): ParsedStatement {
     )
   }
   const ledgerBlock = text.split(/<LEDGERBAL>/i)[1] ?? ''
+  // Sem LEDGERBAL, alguns emissores trazem o saldo final em BANKINFO.
+  const bankInfoBlock =
+    text.split(/<BANKINFO>/i)[1]?.split(/<\/BANKINFO>/i)[0] ?? ''
   const ledgerBalance =
-    parseMoneyToCents(ofxTagValue(ledgerBlock, 'BALAMT') ?? '') ?? undefined
+    parseMoneyToCents(ofxTagValue(ledgerBlock, 'BALAMT') ?? '') ??
+    parseMoneyToCents(ofxTagValue(bankInfoBlock, 'BALAMT') ?? '') ??
+    undefined
   // No cartão, o LEDGERBAL é a fatura em aberto: no app, saldo do cartão
   // negativo = fatura a pagar (positivo ou negativo no arquivo, tanto faz).
   const finalBalanceCents =
@@ -362,6 +404,15 @@ export function parseOfx(text: string): ParsedStatement {
         : ledgerBalance
   const dates = lines.map((line) => line.statementDate).sort()
   const org = ofxTagValue(text, 'ORG')
+  // Pode haver uma BANKTRANLIST por dia: o período é o menor DTSTART e o
+  // maior DTEND do arquivo, não o primeiro par que aparece.
+  const allDates = (tag: string) =>
+    [...text.matchAll(new RegExp(`<${tag}>([^<]*)`, 'gi'))]
+      .map((match) => ofxDateToISO(match[1]))
+      .filter((value): value is string => value !== null)
+      .sort()
+  const starts = allDates('DTSTART')
+  const ends = allDates('DTEND')
   return {
     format: 'ofx',
     bankLabel: isCard
@@ -372,12 +423,39 @@ export function parseOfx(text: string): ParsedStatement {
         ? `Extrato OFX — ${org}`
         : 'Extrato OFX',
     accountKind: isCard ? 'credit_card' : 'checking',
-    periodStart: ofxDateToISO(ofxTagValue(text, 'DTSTART')) ?? dates[0],
-    periodEnd: ofxDateToISO(ofxTagValue(text, 'DTEND')) ?? dates[dates.length - 1],
+    periodStart: starts[0] ?? dates[0],
+    periodEnd: ends[ends.length - 1] ?? dates[dates.length - 1],
+    initialBalanceCents,
     finalBalanceCents,
     lines,
     skippedLines: skipped,
   }
+}
+
+/**
+ * Trava de sinais pela conferência de saldo: quando o arquivo traz saldo
+ * inicial e final, saldo inicial + entradas − saídas tem que fechar no
+ * saldo final. Se só fecha invertendo todos os sinais, os sinais estão
+ * trocados ('inverted') e a prévia deve alertar/bloquear em vez de
+ * importar invertido em silêncio. Sem os dois saldos, 'unknown'.
+ */
+export function statementSignCheck(
+  statement: ParsedStatement,
+): 'ok' | 'inverted' | 'divergent' | 'unknown' {
+  const { initialBalanceCents, finalBalanceCents } = statement
+  if (initialBalanceCents === undefined || finalBalanceCents === undefined) {
+    return 'unknown'
+  }
+  const net = statement.lines.reduce(
+    (sum, line) =>
+      sum + (line.type === 'income' ? line.amountCents : -line.amountCents),
+    0,
+  )
+  if (initialBalanceCents + net === finalBalanceCents) return 'ok'
+  if (net !== 0 && initialBalanceCents - net === finalBalanceCents) {
+    return 'inverted'
+  }
+  return 'divergent'
 }
 
 /**

@@ -18,6 +18,7 @@ import {
   buildPreview,
   categorizeReviewItem,
   confirmImport,
+  flipPreviewSigns,
   listImports,
   listReviewQueue,
   undoImport,
@@ -327,6 +328,35 @@ describe('importação OFX (Nubank)', () => {
     const preview3 = await buildPreview(profile.id, account.id, bigger)
     expect(preview3.duplicateCount).toBe(2)
     expect(preview3.newCount).toBe(1)
+  })
+
+  it('trava de sinais: prévia invertida não confirma; invertendo, confirma certo', async () => {
+    const { profile, account } = await setup()
+    const statement = parseOfx(OFX)
+    // Simula arquivo com sinais trocados: saldos provam a inversão.
+    const inverted = {
+      ...statement,
+      initialBalanceCents: 100_000,
+      lines: statement.lines.map((line) => ({
+        ...line,
+        type: line.type === 'income' ? ('expense' as const) : ('income' as const),
+      })),
+    }
+    const preview = await buildPreview(profile.id, account.id, inverted)
+    expect(preview.signsInverted).toBe(true)
+    await expect(confirmImport(profile.id, 'extrato.ofx', preview)).rejects.toThrow(
+      /sinais.*trocados/,
+    )
+    expect(await listTransactions(profile.id)).toHaveLength(0)
+
+    const flipped = await flipPreviewSigns(profile.id, preview)
+    expect(flipped.signsInverted).toBe(false)
+    const result = await confirmImport(profile.id, 'extrato.ofx', flipped)
+    expect(result.createdCount).toBe(2)
+    expect(result.record.balanceCheck).toBe('ok')
+    const txs = await listTransactions(profile.id)
+    expect(txs.filter((tx) => tx.type === 'expense')).toHaveLength(1)
+    expect(txs.filter((tx) => tx.type === 'income')).toHaveLength(1)
   })
 
   it('separação por perfil: outro perfil não enxerga nem reaproveita a importação', async () => {

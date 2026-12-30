@@ -7,6 +7,7 @@ import {
   parseAilosPdfText,
   parseOfx,
   rulePatternFromDescription,
+  statementSignCheck,
   suggestCategoryId,
   type ParsedLine,
 } from './import'
@@ -260,6 +261,96 @@ describe('parse OFX (Nubank e genérico)', () => {
     expect(classifyLines('acc1', [renamed], existing)[0].classification).toBe(
       'duplicate',
     )
+  })
+
+  it('OFX Ailos: TRNAMT sempre positivo, TRNTYPE manda, saldo anterior/final e período por dia', () => {
+    // Fixture fictícia na estrutura do OFX da Ailos/Viacredi: BANKINFO com
+    // BALAMT (sem LEDGERBAL), uma BANKTRANLIST por dia, primeira linha
+    // SALDO ANTERIOR com sinal, valores com vírgula e sempre positivos,
+    // FITID vazio ou "0" nas linhas comuns. Nenhum dado real.
+    const ailosOfx = `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:USASCII
+CHARSET:1252
+
+<OFX>
+<BANKMSGSRSV1>
+<STMTTRNRS>
+<STMTRS>
+<BANKACCTFROM>
+<ACCTID>00000000</ACCTID>
+</BANKACCTFROM>
+<BANKINFO>
+<HOLDER>PESSOA EXEMPLO</HOLDER>
+<BALAMT>1.350,00</BALAMT>
+<CREDITLIMIT>2000</CREDITLIMIT>
+</BANKINFO>
+<BANKTRANLIST>
+<DTSTART>20261201</DTSTART>
+<DTEND>20261201</DTEND>
+<STMTTRN>
+<TRNTYPE>CREDIT</TRNTYPE>
+<DTPOSTED>20261201000000</DTPOSTED>
+<TRNAMT>1.000,00</TRNAMT>
+<FITID>0</FITID>
+<NAME>SALDO ANTERIOR</NAME>
+</STMTTRN>
+</BANKTRANLIST>
+<BANKTRANLIST>
+<DTSTART>20261202</DTSTART>
+<DTEND>20261202</DTEND>
+<STMTTRN>
+<TRNTYPE>DEBIT</TRNTYPE>
+<DTPOSTED>20261202101500</DTPOSTED>
+<TRNAMT>150,00</TRNAMT>
+<FITID></FITID>
+<NAME>CARTAO DEBITO - SUPERMERCADO EXEMPLO</NAME>
+</STMTTRN>
+<STMTTRN>
+<TRNTYPE>CREDIT</TRNTYPE>
+<DTPOSTED>20261202120000</DTPOSTED>
+<TRNAMT>500,00</TRNAMT>
+<FITID>1234567890</FITID>
+<NAME>CREDITO PIX - Recebimento externo Pix</NAME>
+</STMTTRN>
+</BANKTRANLIST>
+</STMTRS>
+</STMTTRNRS>
+</BANKMSGSRSV1>
+</OFX>`
+    const statement = parseOfx(ailosOfx)
+    expect(statement.accountKind).toBe('checking')
+    expect(statement.periodStart).toBe('2026-12-01')
+    expect(statement.periodEnd).toBe('2026-12-02')
+    expect(statement.initialBalanceCents).toBe(100_000)
+    expect(statement.finalBalanceCents).toBe(135_000)
+    // SALDO ANTERIOR não vira lançamento; débito é saída mesmo positivo.
+    expect(statement.lines).toHaveLength(2)
+    expect(statement.lines[0]).toMatchObject({
+      type: 'expense',
+      amountCents: 15_000,
+    })
+    expect(statement.lines[0].stableId).toBeUndefined()
+    expect(statement.lines[1]).toMatchObject({
+      type: 'income',
+      amountCents: 50_000,
+      stableId: '1234567890',
+    })
+    expect(statementSignCheck(statement)).toBe('ok')
+    // Trava: invertendo os tipos, o saldo só fecha invertido de volta.
+    const inverted = {
+      ...statement,
+      lines: statement.lines.map((line) => ({
+        ...line,
+        type: line.type === 'income' ? ('expense' as const) : ('income' as const),
+      })),
+    }
+    expect(statementSignCheck(inverted)).toBe('inverted')
+    expect(
+      statementSignCheck({ ...statement, initialBalanceCents: undefined }),
+    ).toBe('unknown')
   })
 
   it('Pix com contraparte gera regra pela contraparte; sem contraparte fica a revisar', () => {

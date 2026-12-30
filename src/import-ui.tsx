@@ -22,6 +22,7 @@ import {
   categorizeReviewItem,
   confirmImport,
   deleteCategoryRule,
+  flipPreviewSigns,
   listCategoryRules,
   listImports,
   listReviewQueue,
@@ -196,6 +197,24 @@ export function ImportScreen({
     }
   }
 
+  async function handleFlipSigns() {
+    if (!preview) return
+    setBusy(true)
+    setError(null)
+    try {
+      setPreview(await flipPreviewSigns(profile.id, preview))
+      setNotice(
+        'Sinais invertidos e prévia reconferida. Confira se débito virou saída e crédito virou entrada antes de importar.',
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível inverter os sinais.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleUndo(record: ImportRecord) {
     if (undoConfirmId !== record.id) {
       setUndoConfirmId(record.id)
@@ -235,8 +254,8 @@ export function ImportScreen({
           Importar extrato
         </h2>
         <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
-          Conta corrente: Nubank em OFX ou Ailos/Viacredi em CSV
-          (recomendado) ou PDF. Cartão de crédito: OFX da fatura (ex.:
+          Conta corrente: Nubank ou Ailos/Viacredi em OFX, ou
+          Ailos/Viacredi em CSV (recomendado) ou PDF. Cartão de crédito: OFX da fatura (ex.:
           Nubank) ou PDF da fatura do cartão Ailos, importado para uma
           conta do tipo cartão — a compra conta como despesa no mês da
           compra e o pagamento da fatura só baixa a fatura, sem contar
@@ -380,6 +399,32 @@ export function ImportScreen({
               e nada duplica.
             </p>
           )}
+          {preview.signsInverted && (
+            <div
+              role="alert"
+              className="mt-3 rounded-2xl border p-3 text-sm"
+              style={{ borderColor: '#f59e0b' }}
+            >
+              <p className="flex items-center gap-1 font-bold text-[#f59e0b]">
+                <AlertTriangle aria-hidden size={16} />
+                Sinais trocados neste extrato
+              </p>
+              <p className="mt-1">
+                Conferindo com o saldo inicial e final do arquivo, as
+                entradas e saídas só fecham se forem invertidas — do jeito
+                que está, débito entraria como entrada. A importação fica
+                bloqueada até inverter e conferir a prévia de novo.
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleFlipSigns()}
+                className="mt-2 w-full rounded-2xl bg-[#f59e0b] px-4 py-2.5 font-bold text-[#0b1020] disabled:opacity-60"
+              >
+                Inverter sinais e conferir de novo
+              </button>
+            </div>
+          )}
           {preview.statement.skippedLines > 0 && (
             <p className="mt-1 flex items-center gap-1 text-sm text-[#f59e0b]">
               <AlertTriangle aria-hidden size={16} />
@@ -441,14 +486,16 @@ export function ImportScreen({
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || preview.signsInverted}
               onClick={() => void handleConfirm()}
               className="flex-[2] rounded-2xl bg-[#a3e635] px-4 py-3 font-bold text-[#0b1020] disabled:opacity-60"
             >
               {busy
                 ? 'Importando…'
-                : `Importar ${selectedNew} novo(s)` +
-                  (preview.doubtfulCount > 0 ? ' + decisões' : '')}
+                : preview.signsInverted
+                  ? 'Inverta os sinais para importar'
+                  : `Importar ${selectedNew} novo(s)` +
+                    (preview.doubtfulCount > 0 ? ' + decisões' : '')}
             </button>
           </div>
         </section>
@@ -504,6 +551,14 @@ export function ImportScreen({
             <History aria-hidden size={18} className="text-[#8b5cf6]" />
             Histórico de importações
           </h3>
+          <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
+            Importou um extrato com os sinais trocados (débito aparecendo
+            como entrada)? Toque em “Desfazer esta importação” aqui embaixo
+            para remover exatamente os lançamentos que ela criou e importe
+            o mesmo arquivo de novo — a leitura corrigida entra certa, sem
+            duplicar. Só as categorizações feitas nesses lançamentos
+            precisam ser refeitas.
+          </p>
           <ul className="mt-3 space-y-3 text-sm">
             {history.map((record) => (
               <li

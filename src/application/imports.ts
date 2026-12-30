@@ -14,6 +14,7 @@ import {
   parseAilosPdfText,
   pdfCellsToRows,
   rulePatternFromDescription,
+  statementSignCheck,
   suggestCategoryId,
   type ClassifiedLine,
   type ParsedStatement,
@@ -83,6 +84,11 @@ export interface ImportPreview {
   newCount: number
   duplicateCount: number
   doubtfulCount: number
+  /**
+   * Trava de sinais: o saldo do arquivo só fecha invertendo entradas e
+   * saídas. A prévia bloqueia a confirmação até inverter e conferir.
+   */
+  signsInverted: boolean
 }
 
 export async function buildPreview(
@@ -122,7 +128,28 @@ export async function buildPreview(
     newCount: lines.filter((l) => l.classification === 'new').length,
     duplicateCount: lines.filter((l) => l.classification === 'duplicate').length,
     doubtfulCount: lines.filter((l) => l.classification === 'doubtful').length,
+    signsInverted: statementSignCheck(statement) === 'inverted',
   }
+}
+
+/**
+ * Inverte entradas/saídas da prévia e reconfere tudo (deduplicação e
+ * categorias) — saída da trava de sinais quando o saldo do arquivo prova
+ * que os sinais vieram trocados.
+ */
+export async function flipPreviewSigns(
+  profileId: string,
+  preview: ImportPreview,
+): Promise<ImportPreview> {
+  const flipped: ParsedStatement = {
+    ...preview.statement,
+    lines: preview.statement.lines.map((line) => ({
+      ...line,
+      type: line.type === 'income' ? 'expense' : 'income',
+      cardPayment: undefined,
+    })),
+  }
+  return buildPreview(profileId, preview.accountId, flipped)
 }
 
 export interface ImportResult {
@@ -145,6 +172,11 @@ export async function confirmImport(
   const account = await db.accounts.get(preview.accountId)
   if (!account || account.profileId !== profileId) {
     throw new Error('Conta de destino não encontrada neste perfil.')
+  }
+  if (preview.signsInverted) {
+    throw new Error(
+      'Os sinais deste extrato parecem trocados (o saldo só fecha invertendo entradas e saídas). Inverta os sinais na prévia e confira antes de importar.',
+    )
   }
   const importId = newId()
   const now = nowISO()
