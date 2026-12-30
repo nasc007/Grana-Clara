@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   financialMonthOf,
@@ -133,15 +139,48 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('nova tela inicial', () => {
-  it('cartão do mês: entradas, saldo de hoje, % consumido, começo e despesas', () => {
+  it('cartão do mês simplificado: só entradas, saldo, % consumido e despesas', () => {
     renderDashboard(dataWithGoals())
-    expect(screen.getByText('Entradas do mês')).toBeTruthy()
-    expect(screen.getByText('Saldo total das contas hoje')).toBeTruthy()
-    expect(screen.getByText('68,7% consumido')).toBeTruthy()
-    expect(screen.getByText('Saldo no começo do mês')).toBeTruthy()
-    expect(screen.getByText('Despesas do mês')).toBeTruthy()
-    expect(screen.getByText('Resultado do mês')).toBeTruthy()
-    expect(screen.getByText('= Saldo no fim do mês')).toBeTruthy()
+    const month = financialMonthOf(todayISO(), 1)
+    const card = within(
+      screen.getByRole('region', { name: `Resumo de ${month.label}` }),
+    )
+    expect(card.getByText('Entradas do mês')).toBeTruthy()
+    expect(card.getByText('Saldo total das contas hoje')).toBeTruthy()
+    expect(card.getByText('68,7% consumido')).toBeTruthy()
+    expect(card.getByText('Despesas do mês')).toBeTruthy()
+    // Detalhe não mora mais no cartão principal.
+    expect(card.queryByText('Saldo no começo do mês')).toBeNull()
+    expect(card.queryByText('Resultado do mês')).toBeNull()
+    expect(card.queryByText('= Saldo no fim do mês')).toBeNull()
+    expect(card.queryByText(/vs\. mês anterior/)).toBeNull()
+    expect(card.queryByText(/Projeção de/)).toBeNull()
+  })
+
+  it('detalhes removidos do cartão continuam abaixo, sem perder informação', () => {
+    renderDashboard({
+      ...dataWithGoals(),
+      transactions: [
+        ...transactions,
+        tx({
+          id: 'pendente',
+          amountCents: 12_000,
+          status: 'pending',
+          description: 'Conta a pagar exemplo',
+        }),
+      ],
+    })
+    const month = financialMonthOf(todayISO(), 1)
+    const details = within(
+      screen.getByRole('region', { name: `Detalhes de ${month.label}` }),
+    )
+    expect(details.getByText('Saldo no começo do mês')).toBeTruthy()
+    expect(details.getByText('Resultado do mês')).toBeTruthy()
+    expect(details.getByText('= Saldo no fim do mês')).toBeTruthy()
+    expect(details.getByText('Comparação com o mês anterior')).toBeTruthy()
+    expect(details.getAllByText(/vs\. mês anterior/).length).toBe(2)
+    expect(details.getByText(/Projeção de/)).toBeTruthy()
+    expect(details.getByText(/contas ativas/)).toBeTruthy()
   })
 
   it('sem entradas não inventa % consumido', () => {
@@ -160,6 +199,13 @@ describe('nova tela inicial', () => {
     expect(screen.getAllByText(/R\$\s*413,00/).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: 'Ocultar valores' }))
     expect(screen.getAllByText('R$ ••••').length).toBeGreaterThan(0)
+    // O olho mascara também a seção de detalhes abaixo do cartão.
+    const month = financialMonthOf(todayISO(), 1)
+    const details = within(
+      screen.getByRole('region', { name: `Detalhes de ${month.label}` }),
+    )
+    expect(details.getAllByText('R$ ••••').length).toBeGreaterThan(0)
+    expect(details.queryByText(/R\$\s*100,00/)).toBeNull()
     expect(
       window.localStorage.getItem('grana-clara:ocultar-valores:perfil-1'),
     ).toBe('1')

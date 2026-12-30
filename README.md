@@ -25,14 +25,16 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
   por dia, com busca e filtros por tipo, conta e categoria e totais de
   entradas/saídas/resultado do período visível
 - ✅ Tela inicial: saudação pelo horário com nome/avatar do perfil, cartão
-  do mês financeiro com navegação ‹ › (entradas, saldo em destaque com olho
-  para ocultar/mostrar valores, barra de % consumido = despesas ÷ entradas,
-  saldo no começo do mês e despesas lado a lado, reconciliação até o saldo
-  no fim do mês), cartão de cofrinhos (total guardado nas metas ativas),
-  ações rápidas (nova despesa, nova entrada, metas), busca de lançamento
-  por nome ou valor, cartões das maiores categorias do mês e, abaixo, o
-  dashboard: comparação com o mês anterior, gasto por categoria em barras,
-  evolução acumulada, pendentes a vencer, contas e lançamentos recentes
+  do mês financeiro simplificado com navegação ‹ › (só entradas do mês,
+  saldo em destaque com olho para ocultar/mostrar valores, barra de
+  % consumido = despesas ÷ entradas e despesas do mês), cartão de
+  cofrinhos (total guardado nas metas ativas), ações rápidas (nova despesa,
+  nova entrada, metas), busca de lançamento por nome ou valor, cartões das
+  maiores categorias do mês e, abaixo, os detalhes do mês (saldo no começo
+  do mês, resultado, outros movimentos e saldo no fim do mês, comparação
+  com o mês anterior e projeção dos pendentes) e o dashboard: gasto por
+  categoria em barras, evolução acumulada, pendentes a vencer, contas e
+  lançamentos recentes
 - ✅ Aba Relatórios: padrão "Todos" (visão geral) com recortes à escolha —
   gastos com cartão, por categoria, por conta, só entradas, só saídas, Pix
   e transferências e pendentes — combinados com o período

@@ -216,12 +216,13 @@ function ReconciliationRow({
   return (
     <div className="flex items-baseline justify-between gap-3">
       <p
-        className={`min-w-0 text-xs ${strong ? 'font-black text-white' : 'text-white/75'}`}
+        className={`min-w-0 text-xs ${strong ? 'font-black' : ''}`}
+        style={strong ? undefined : { color: 'var(--gc-muted)' }}
       >
         {label}
       </p>
       <p
-        className={`whitespace-nowrap tabular-nums ${strong ? 'font-black text-white' : 'font-bold text-white/90'}`}
+        className={`whitespace-nowrap tabular-nums ${strong ? 'font-black' : 'font-bold'}`}
         style={{ fontSize: 'clamp(0.8125rem, 4vw, 0.9375rem)' }}
       >
         {format ? format(cents) : signed ? signedBRL(cents) : formatBRL(cents)}
@@ -451,7 +452,10 @@ export function Dashboard({
 
   return (
     <>
-      <section className="rounded-3xl bg-gradient-to-br from-[#8b5cf6] to-[#0b1020] p-6 text-white">
+      <section
+        aria-label={`Resumo de ${month.label}`}
+        className="rounded-3xl bg-gradient-to-br from-[#8b5cf6] to-[#0b1020] p-6 text-white"
+      >
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -503,12 +507,6 @@ export function Dashboard({
             )}
           </button>
         </div>
-        <p className="mt-1 text-xs text-white/70">
-          {activeAccounts.length === 0
-            ? 'Crie sua primeira conta para começar.'
-            : `${activeAccounts.length} ${activeAccounts.length === 1 ? 'conta ativa' : 'contas ativas'} · só lançamentos pagos entram no saldo`}
-        </p>
-
         <div className="mt-5">
           <div
             className="h-3 overflow-hidden rounded-full bg-white/15"
@@ -540,92 +538,15 @@ export function Dashboard({
           </p>
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          <div className="min-w-0 rounded-2xl bg-white/10 p-3">
-            <p className="text-xs text-white/75">Saldo no começo do mês</p>
-            <p
-              className="mt-0.5 font-black whitespace-nowrap tabular-nums"
-              style={{ fontSize: 'clamp(0.9375rem, 4.6vw, 1.125rem)' }}
-            >
-              {money(reconciliation.openingBalanceCents)}
-            </p>
-          </div>
-          <div className="min-w-0 rounded-2xl bg-white/10 p-3">
-            <p className="text-xs text-white/75">Despesas do mês</p>
-            <p
-              className="mt-0.5 font-black whitespace-nowrap text-[#fb7185] tabular-nums"
-              style={{ fontSize: 'clamp(0.9375rem, 4.6vw, 1.125rem)' }}
-            >
-              {hideValues ? 'R$ ••••' : formatBRL(totals.expenseCents)}
-            </p>
-          </div>
-        </div>
-
-        <div
-          className="mt-4 space-y-1.5 rounded-2xl bg-white/10 p-3"
-          aria-label={`Reconciliação de ${month.label}: saldo no começo do mês, resultado do mês e saldo no fim do mês`}
-        >
-          <ReconciliationRow
-            label="Resultado do mês"
-            cents={reconciliation.resultCents}
-            signed
-            format={signedMoney}
-          />
-          {reconciliation.otherMovementsCents !== 0 && (
-            <>
-              <ReconciliationRow
-                label="Outros movimentos"
-                cents={reconciliation.otherMovementsCents}
-                signed
-                format={signedMoney}
-              />
-              <p className="text-[11px] text-white/60">
-                Saldo inicial de conta que entrou no mês ou ajuste fora de
-                entradas e saídas.
-              </p>
-            </>
-          )}
-          <div
-            className="border-t pt-1.5"
-            style={{ borderColor: 'rgb(255 255 255 / 0.2)' }}
+        <div className="mt-4 flex items-baseline justify-between gap-3 border-t border-white/15 pt-4">
+          <p className="text-sm text-white/80">Despesas do mês</p>
+          <p
+            className="font-black whitespace-nowrap text-[#fb7185] tabular-nums"
+            style={{ fontSize: 'clamp(1rem, 5vw, 1.25rem)' }}
           >
-            <ReconciliationRow
-              label="= Saldo no fim do mês"
-              cents={reconciliation.closingBalanceCents}
-              strong
-              format={money}
-            />
-          </div>
-        </div>
-
-        <div className="mt-3 space-y-1 [&_span]:!text-white/75">
-          <DeltaText
-            label="Entradas"
-            deltaCents={comparison.incomeDeltaCents}
-            percent={comparison.incomePercent}
-            goodWhenUp
-            hideValues={hideValues}
-          />
-          <DeltaText
-            label="Saídas"
-            deltaCents={comparison.expenseDeltaCents}
-            percent={comparison.expensePercent}
-            goodWhenUp={false}
-            hideValues={hideValues}
-          />
-        </div>
-        {(monthPending.pendingIncomeCents > 0 ||
-          monthPending.pendingExpenseCents > 0) && (
-          <p className="mt-3 rounded-2xl bg-white/10 px-3 py-2 text-xs text-white/85">
-            Projeção de {month.label}: saldo de{' '}
-            <strong className="tabular-nums">
-              {money(projected)}
-            </strong>{' '}
-            se os pendentes do mês se confirmarem (
-            {money(monthPending.pendingIncomeCents)} a receber ·{' '}
-            {money(monthPending.pendingExpenseCents)} a pagar).
+            {hideValues ? 'R$ ••••' : formatBRL(totals.expenseCents)}
           </p>
-        )}
+        </div>
       </section>
 
       <button
@@ -799,6 +720,101 @@ export function Dashboard({
             </div>
           </>
         )}
+      </section>
+
+      <section
+        aria-label={`Detalhes de ${month.label}`}
+        className="gc-card p-5"
+      >
+        <h3 className="font-bold">Detalhes de {month.label}</h3>
+        <p className="mb-3 text-xs" style={{ color: 'var(--gc-muted)' }}>
+          Como o saldo do mês se forma, do começo ao fim.
+        </p>
+        <div
+          className="space-y-1.5 rounded-2xl p-3"
+          style={{ background: 'var(--gc-surface-2)' }}
+          aria-label={`Reconciliação de ${month.label}: saldo no começo do mês, resultado do mês e saldo no fim do mês`}
+        >
+          <ReconciliationRow
+            label="Saldo no começo do mês"
+            cents={reconciliation.openingBalanceCents}
+            format={money}
+          />
+          <ReconciliationRow
+            label="Resultado do mês"
+            cents={reconciliation.resultCents}
+            signed
+            format={signedMoney}
+          />
+          {reconciliation.otherMovementsCents !== 0 && (
+            <>
+              <ReconciliationRow
+                label="Outros movimentos"
+                cents={reconciliation.otherMovementsCents}
+                signed
+                format={signedMoney}
+              />
+              <p className="text-[11px]" style={{ color: 'var(--gc-muted)' }}>
+                Saldo inicial de conta que entrou no mês ou ajuste fora de
+                entradas e saídas.
+              </p>
+            </>
+          )}
+          <div
+            className="border-t pt-1.5"
+            style={{ borderColor: 'var(--gc-border)' }}
+          >
+            <ReconciliationRow
+              label="= Saldo no fim do mês"
+              cents={reconciliation.closingBalanceCents}
+              strong
+              format={money}
+            />
+          </div>
+        </div>
+
+        <p
+          className="mt-4 text-xs font-bold tracking-wide uppercase"
+          style={{ color: 'var(--gc-muted)' }}
+        >
+          Comparação com o mês anterior
+        </p>
+        <div className="mt-1 space-y-1">
+          <DeltaText
+            label="Entradas"
+            deltaCents={comparison.incomeDeltaCents}
+            percent={comparison.incomePercent}
+            goodWhenUp
+            hideValues={hideValues}
+          />
+          <DeltaText
+            label="Saídas"
+            deltaCents={comparison.expenseDeltaCents}
+            percent={comparison.expensePercent}
+            goodWhenUp={false}
+            hideValues={hideValues}
+          />
+        </div>
+
+        {(monthPending.pendingIncomeCents > 0 ||
+          monthPending.pendingExpenseCents > 0) && (
+          <p
+            className="mt-4 rounded-2xl px-3 py-2 text-xs"
+            style={{ background: 'var(--gc-surface-2)' }}
+          >
+            Projeção de {month.label}: saldo de{' '}
+            <strong className="tabular-nums">{money(projected)}</strong> se
+            os pendentes do mês se confirmarem (
+            {money(monthPending.pendingIncomeCents)} a receber ·{' '}
+            {money(monthPending.pendingExpenseCents)} a pagar).
+          </p>
+        )}
+
+        <p className="mt-3 text-xs" style={{ color: 'var(--gc-muted)' }}>
+          {activeAccounts.length === 0
+            ? 'Crie sua primeira conta para começar.'
+            : `${activeAccounts.length} ${activeAccounts.length === 1 ? 'conta ativa' : 'contas ativas'} · só lançamentos pagos entram no saldo`}
+        </p>
       </section>
 
       {activeAccounts.length === 0 ? (

@@ -269,8 +269,8 @@ describe('máscara monetária ao digitar', () => {
   })
 })
 
-describe('reconciliação no cartão do dashboard', () => {
-  it('mostra começo do mês + resultado = fim do mês, com saldo de hoje no topo', async () => {
+describe('reconciliação nos detalhes do dashboard', () => {
+  it('mostra começo do mês + resultado = fim do mês abaixo do cartão, com saldo de hoje no topo', async () => {
     const { Dashboard } = await import('./reports-ui')
     const { financialMonthOf } = await import('./domain/finance')
     const profile = {
@@ -329,7 +329,7 @@ describe('reconciliação no cartão do dashboard', () => {
     expect(screen.getByText('Saldo total das contas hoje')).toBeTruthy()
     expect(screen.getByText('Saldo no começo do mês')).toBeTruthy()
     expect(screen.getByText(/-R\$\s*286,35/)).toBeTruthy()
-    // Novo layout: resultado aparece uma vez, na reconciliação, com sinal.
+    // Card simplificado: resultado aparece uma vez, nos detalhes abaixo, com sinal.
     expect(screen.getAllByText('Resultado do mês')).toHaveLength(1)
     expect(screen.getByText(/\+R\$\s*528,81/)).toBeTruthy()
     expect(screen.getByText('= Saldo no fim do mês')).toBeTruthy()
