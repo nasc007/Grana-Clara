@@ -367,10 +367,171 @@ export function pendingByDueDate(transactions: Transaction[]): Transaction[] {
     .sort((a, b) => a.date.localeCompare(b.date) || b.amountCents - a.amountCents)
 }
 
+/**
+ * % consumido do mês: despesas pagas ÷ entradas pagas.
+ * Sem entradas não há percentual honesto — retorna null (nada de dividir
+ * por zero nem inventar 0%/100%).
+ */
+export function consumedPercent(
+  incomeCents: number,
+  expenseCents: number,
+): number | null {
+  if (incomeCents <= 0) return null
+  return (expenseCents / incomeCents) * 100
+}
+
+/** Saudação da tela inicial pelo horário do aparelho. */
+export function greetingForHour(hour: number): string {
+  if (hour >= 5 && hour < 12) return 'Bom dia'
+  if (hour >= 12 && hour < 18) return 'Boa tarde'
+  return 'Boa noite'
+}
+
+// ---------------------------------------------------------------- recortes
+
+/**
+ * Recorte do relatório: padrão "all" (visão geral) ou uma fatia escolhida
+ * pela pessoa — cartão, categoria, conta, entradas, saídas, Pix/
+ * transferências ou pendentes. Combina com qualquer período.
+ */
+export type ReportFilter =
+  | { kind: 'all' }
+  | { kind: 'card' }
+  | { kind: 'category'; categoryId: string }
+  | { kind: 'account'; accountId: string }
+  | { kind: 'income' }
+  | { kind: 'expense' }
+  | { kind: 'pix' }
+  | { kind: 'pending' }
+
+export const REPORT_FILTER_ALL: ReportFilter = { kind: 'all' }
+
+function normalizeText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+}
+
+/** Pix é distinguível pela descrição do banco; transferência é tipo próprio. */
+export function isPixOrTransfer(tx: Transaction): boolean {
+  if (tx.type === 'transfer') return true
+  const haystack = normalizeText(
+    `${tx.description} ${tx.originalDescription ?? ''}`,
+  )
+  return /(^|[^a-z])pix([^a-z]|$)/.test(haystack)
+}
+
+export function filterTransactions(
+  transactions: Transaction[],
+  filter: ReportFilter,
+  accounts: Account[],
+): Transaction[] {
+  switch (filter.kind) {
+    case 'all':
+      return transactions
+    case 'card': {
+      const cardIds = new Set(
+        accounts
+          .filter((account) => account.type === 'credit_card')
+          .map((account) => account.id),
+      )
+      return transactions.filter(
+        (tx) =>
+          cardIds.has(tx.accountId) ||
+          (tx.destinationAccountId !== undefined &&
+            cardIds.has(tx.destinationAccountId)),
+      )
+    }
+    case 'category':
+      return transactions.filter((tx) => tx.categoryId === filter.categoryId)
+    case 'account':
+      return transactions.filter(
+        (tx) =>
+          tx.accountId === filter.accountId ||
+          tx.destinationAccountId === filter.accountId,
+      )
+    case 'income':
+      return transactions.filter((tx) => tx.type === 'income')
+    case 'expense':
+      return transactions.filter((tx) => tx.type === 'expense')
+    case 'pix':
+      return transactions.filter(isPixOrTransfer)
+    case 'pending':
+      return transactions.filter((tx) => tx.status === 'pending')
+  }
+}
+
+export function reportFilterLabel(
+  filter: ReportFilter,
+  categories: Category[],
+  accounts: Account[],
+): string {
+  switch (filter.kind) {
+    case 'all':
+      return 'Todos'
+    case 'card':
+      return 'Gastos com cartão'
+    case 'category': {
+      const category = categories.find((item) => item.id === filter.categoryId)
+      return category ? `Categoria: ${category.name}` : 'Categoria'
+    }
+    case 'account': {
+      const account = accounts.find((item) => item.id === filter.accountId)
+      return account ? `Conta: ${accountDisplayName(account)}` : 'Conta'
+    }
+    case 'income':
+      return 'Só entradas'
+    case 'expense':
+      return 'Só saídas'
+    case 'pix':
+      return 'Pix e transferências'
+    case 'pending':
+      return 'Pendentes'
+  }
+}
+
+/** Serialização simples para lembrar a última escolha no aparelho. */
+export function reportFilterToValue(filter: ReportFilter): string {
+  switch (filter.kind) {
+    case 'category':
+      return `category:${filter.categoryId}`
+    case 'account':
+      return `account:${filter.accountId}`
+    default:
+      return filter.kind
+  }
+}
+
+export function reportFilterFromValue(
+  value: string | null,
+  categories: Category[],
+  accounts: Account[],
+): ReportFilter {
+  if (!value) return REPORT_FILTER_ALL
+  if (value.startsWith('category:')) {
+    const categoryId = value.slice('category:'.length)
+    return categories.some((item) => item.id === categoryId)
+      ? { kind: 'category', categoryId }
+      : REPORT_FILTER_ALL
+  }
+  if (value.startsWith('account:')) {
+    const accountId = value.slice('account:'.length)
+    return accounts.some((item) => item.id === accountId)
+      ? { kind: 'account', accountId }
+      : REPORT_FILTER_ALL
+  }
+  const kinds = ['card', 'income', 'expense', 'pix', 'pending'] as const
+  const kind = kinds.find((item) => item === value)
+  return kind ? { kind } : REPORT_FILTER_ALL
+}
+
 // ------------------------------------------------------------- exportação
 
 export interface ReportData {
   profileName: string
+  /** Nome do recorte aplicado ("Todos" no padrão). */
+  filterLabel: string
   summary: ReportSummary
   expenseCategories: CategoryTotal[]
   incomeCategories: CategoryTotal[]
@@ -388,8 +549,12 @@ export function buildReportData(input: {
   categories: Category[]
   accounts: Account[]
   today?: string
+  /** Recorte escolhido; omitido = padrão "Todos". */
+  filter?: ReportFilter
 }): ReportData {
-  const inPeriod = transactionsInRange(input.transactions, input.range)
+  const filter = input.filter ?? REPORT_FILTER_ALL
+  const filtered = filterTransactions(input.transactions, filter, input.accounts)
+  const inPeriod = transactionsInRange(filtered, input.range)
   const categoryName = (id?: string) =>
     input.categories.find((item) => item.id === id)?.name ?? 'Sem categoria'
   const accountName = (id?: string) => {
@@ -398,7 +563,8 @@ export function buildReportData(input: {
   }
   return {
     profileName: input.profileName,
-    summary: reportSummary(input.transactions, input.range, input.today),
+    filterLabel: reportFilterLabel(filter, input.categories, input.accounts),
+    summary: reportSummary(filtered, input.range, input.today),
     expenseCategories: categoryTotals(inPeriod, input.categories, 'expense'),
     incomeCategories: categoryTotals(inPeriod, input.categories, 'income'),
     accounts: accountTotals(inPeriod, input.accounts),
@@ -435,6 +601,7 @@ export function reportToCsv(report: ReportData): string {
 
   push('Grana Clara — relatório financeiro')
   push('Perfil', report.profileName)
+  push('Recorte', report.filterLabel)
   push('Período', summary.range.label)
   push('Entradas (pagas)', csvMoney(summary.incomeCents))
   push('Saídas (pagas)', csvMoney(summary.expenseCents))
@@ -540,7 +707,7 @@ export function reportToHtml(report: ReportData): string {
   @media print { body { margin: 12mm; } }
 </style></head><body>
 <h1>💚 Grana Clara — relatório financeiro</h1>
-<p class="muted">Perfil: ${escapeHtml(report.profileName)} · Período: ${escapeHtml(summary.range.label)} · Gerado no aparelho, dados locais.</p>
+<p class="muted">Perfil: ${escapeHtml(report.profileName)} · Recorte: ${escapeHtml(report.filterLabel)} · Período: ${escapeHtml(summary.range.label)} · Gerado no aparelho, dados locais.</p>
 <div class="cards">
   <div class="card">Entradas<b>${formatBRL(summary.incomeCents)}</b></div>
   <div class="card">Saídas<b>${formatBRL(summary.expenseCents)}</b></div>

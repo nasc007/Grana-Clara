@@ -1,9 +1,15 @@
 import { useMemo, useState } from 'react'
 import {
+  ArrowDownLeft,
   ArrowDownRight,
   ArrowUpRight,
   CalendarClock,
   Check,
+  Eye,
+  EyeOff,
+  PiggyBank,
+  Plus,
+  Search,
   Target,
   ChevronLeft,
   ChevronRight,
@@ -15,6 +21,8 @@ import {
 import {
   ACCOUNT_TYPE_LABELS,
   accountBalanceCents,
+  accountDisplayName,
+  financialMonthOf,
   formatDateBR,
   monthReconciliation,
   periodTotals,
@@ -29,19 +37,30 @@ import {
   buildReportData,
   categoryTotals,
   compareWithPrevious,
+  consumedPercent,
   cumulativeByDay,
+  filterTransactions,
   largestExpenses,
   monthlyEvolution,
   pendingByDueDate,
   rangeOfMonth,
+  reportFilterFromValue,
+  reportFilterLabel,
+  reportFilterToValue,
   reportRange,
   reportToCsv,
   reportToHtml,
   transactionsInRange,
   type CategoryTotal,
+  type ReportFilter,
   type ReportPeriodKind,
 } from './domain/reports'
-import { AccountIcon, TransactionRow, type FinanceData } from './finance-ui'
+import {
+  AccountIcon,
+  TransactionRow,
+  transactionMatchesSearch,
+  type FinanceData,
+} from './finance-ui'
 import { setTransactionStatus } from './application/planning'
 import { goalProgress } from './domain/planning'
 import { MoneyTotals } from './money-ui'
@@ -180,11 +199,13 @@ function ReconciliationRow({
   cents,
   signed = false,
   strong = false,
+  format,
 }: {
   label: string
   cents: number
   signed?: boolean
   strong?: boolean
+  format?: (cents: number) => string
 }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
@@ -197,7 +218,7 @@ function ReconciliationRow({
         className={`whitespace-nowrap tabular-nums ${strong ? 'font-black text-white' : 'font-bold text-white/90'}`}
         style={{ fontSize: 'clamp(0.8125rem, 4vw, 0.9375rem)' }}
       >
-        {signed ? signedBRL(cents) : formatBRL(cents)}
+        {format ? format(cents) : signed ? signedBRL(cents) : formatBRL(cents)}
       </p>
     </div>
   )
@@ -318,9 +339,12 @@ export function Dashboard({
   data: FinanceData
   month: FinancialMonth
   onShiftMonth: (delta: number) => void
-  onNewTransaction: () => void
+  onNewTransaction: (type?: 'income' | 'expense') => void
   onManageAccounts: () => void
-  onSeeTransactions: () => void
+  onSeeTransactions: (filter?: {
+    search?: string
+    categoryId?: string
+  }) => void
   onSeeReports: () => void
   onEditTransaction: (tx: Transaction) => void
   onChanged?: () => Promise<void>
@@ -356,88 +380,216 @@ export function Dashboard({
   const activeGoals = (data.goals ?? []).filter(
     (goal) => goal.status === 'active',
   )
+  const goalsSavedCents = activeGoals.reduce(
+    (sum, goal) =>
+      sum +
+      goalProgress(
+        goal,
+        (data.goalContributions ?? []).filter(
+          (contribution) => contribution.goalId === goal.id,
+        ),
+        today,
+      ).savedCents,
+    0,
+  )
+  const isCurrentMonth =
+    financialMonthOf(today, profile.monthStartDay).start === month.start
+  const mainBalanceCents = isCurrentMonth
+    ? total
+    : reconciliation.closingBalanceCents
+  const mainBalanceLabel = isCurrentMonth
+    ? 'Saldo total das contas hoje'
+    : month.start > today
+      ? 'Saldo no fim do mês (lançamentos pagos)'
+      : 'Saldo no fim do mês'
+  const consumed = consumedPercent(totals.incomeCents, totals.expenseCents)
+  const [hideValues, setHideValues] = useState<boolean>(() => {
+    try {
+      return (
+        window.localStorage.getItem(
+          `grana-clara:ocultar-valores:${profile.id}`,
+        ) === '1'
+      )
+    } catch {
+      return false
+    }
+  })
+  const [homeSearch, setHomeSearch] = useState('')
+  const searchResults = homeSearch.trim()
+    ? monthTx
+        .filter((tx) =>
+          transactionMatchesSearch(tx, homeSearch, data.categories),
+        )
+        .slice(0, 5)
+    : []
+  function toggleHideValues() {
+    setHideValues((current) => {
+      const next = !current
+      try {
+        window.localStorage.setItem(
+          `grana-clara:ocultar-valores:${profile.id}`,
+          next ? '1' : '0',
+        )
+      } catch {
+        // Sem armazenamento local, vale só nesta visita.
+      }
+      return next
+    })
+  }
+  const money = (cents: number) =>
+    hideValues ? 'R$ ••••' : formatBRL(cents)
+  const signedMoney = (cents: number) =>
+    hideValues ? 'R$ ••••' : signedBRL(cents)
 
   return (
     <>
       <section className="rounded-3xl bg-gradient-to-br from-[#8b5cf6] to-[#0b1020] p-6 text-white">
-        <p className="text-sm text-white/80">Saldo total das contas hoje</p>
-        <p className="mt-1 font-black tracking-tight whitespace-nowrap tabular-nums" style={{ fontSize: 'clamp(1.75rem, 9.5vw, 2.25rem)' }}>
-          {formatBRL(total)}
-        </p>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="Mês anterior"
+            onClick={() => onShiftMonth(-1)}
+            className="rounded-full bg-white/15 p-1.5"
+          >
+            <ChevronLeft aria-hidden size={18} />
+          </button>
+          <p className="flex-1 text-center text-sm font-black">{month.label}</p>
+          <button
+            type="button"
+            aria-label="Próximo mês"
+            onClick={() => onShiftMonth(1)}
+            className="rounded-full bg-white/15 p-1.5"
+          >
+            <ChevronRight aria-hidden size={18} />
+          </button>
+        </div>
+
+        <div className="mt-5 flex items-baseline justify-between gap-3">
+          <p className="text-sm text-white/80">Entradas do mês</p>
+          <p className="font-black whitespace-nowrap text-[#a3e635] tabular-nums">
+            {hideValues ? 'R$ ••••' : `+${formatBRL(totals.incomeCents)}`}
+          </p>
+        </div>
+
+        <div className="mt-2 flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-white/80">{mainBalanceLabel}</p>
+            <p
+              className="mt-1 font-black tracking-tight whitespace-nowrap tabular-nums"
+              style={{ fontSize: 'clamp(1.75rem, 9.5vw, 2.25rem)' }}
+            >
+              {money(mainBalanceCents)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={toggleHideValues}
+            aria-label={hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+            aria-pressed={hideValues}
+            className="shrink-0 rounded-full bg-white/15 p-2.5"
+          >
+            {hideValues ? (
+              <EyeOff aria-hidden size={20} />
+            ) : (
+              <Eye aria-hidden size={20} />
+            )}
+          </button>
+        </div>
         <p className="mt-1 text-xs text-white/70">
           {activeAccounts.length === 0
             ? 'Crie sua primeira conta para começar.'
             : `${activeAccounts.length} ${activeAccounts.length === 1 ? 'conta ativa' : 'contas ativas'} · só lançamentos pagos entram no saldo`}
         </p>
-        <div className="mt-5 rounded-2xl bg-white/10 p-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Mês anterior"
-              onClick={() => onShiftMonth(-1)}
-              className="rounded-full bg-white/15 p-1.5"
-            >
-              <ChevronLeft aria-hidden size={18} />
-            </button>
-            <p className="flex-1 text-center text-sm font-black">
-              {month.label}
-            </p>
-            <button
-              type="button"
-              aria-label="Próximo mês"
-              onClick={() => onShiftMonth(1)}
-              className="rounded-full bg-white/15 p-1.5"
-            >
-              <ChevronRight aria-hidden size={18} />
-            </button>
-          </div>
-          <div className="mt-3">
-            <MoneyTotals
-              incomeCents={totals.incomeCents}
-              expenseCents={totals.expenseCents}
-              resultCents={totals.resultCents}
-              onDark
-            />
-          </div>
+
+        <div className="mt-5">
           <div
-            className="mt-3 space-y-1.5 border-t pt-3"
-            style={{ borderColor: 'rgb(255 255 255 / 0.2)' }}
-            aria-label={`Reconciliação de ${month.label}: saldo no começo do mês, resultado do mês e saldo no fim do mês`}
+            className="h-3 overflow-hidden rounded-full bg-white/15"
+            role="progressbar"
+            aria-valuenow={
+              consumed === null ? 0 : Math.min(100, Math.round(consumed))
+            }
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={
+              consumed === null
+                ? 'Percentual consumido indisponível sem entradas pagas'
+                : `${consumed.toFixed(1).replace('.', ',')}% consumido das entradas do mês`
+            }
           >
-            <ReconciliationRow
-              label="Saldo no começo do mês"
-              cents={reconciliation.openingBalanceCents}
-            />
-            <ReconciliationRow
-              label="Resultado do mês"
-              cents={reconciliation.resultCents}
-              signed
-            />
-            {reconciliation.otherMovementsCents !== 0 && (
-              <>
-                <ReconciliationRow
-                  label="Outros movimentos"
-                  cents={reconciliation.otherMovementsCents}
-                  signed
-                />
-                <p className="text-[11px] text-white/60">
-                  Saldo inicial de conta que entrou no mês ou ajuste fora de
-                  entradas e saídas.
-                </p>
-              </>
-            )}
             <div
-              className="border-t pt-1.5"
-              style={{ borderColor: 'rgb(255 255 255 / 0.2)' }}
+              className="h-full rounded-full bg-[#a3e635]"
+              style={{
+                width: `${consumed === null ? 0 : Math.min(100, consumed)}%`,
+              }}
+            />
+          </div>
+          <p className="mt-1.5 text-right text-xs font-bold text-[#a3e635]">
+            {consumed === null
+              ? totals.expenseCents > 0
+                ? 'Sem entradas pagas neste mês — sem % consumido'
+                : 'Sem entradas nem despesas pagas neste mês ainda'
+              : `${consumed.toFixed(1).replace('.', ',')}% consumido`}
+          </p>
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <div className="min-w-0 rounded-2xl bg-white/10 p-3">
+            <p className="text-xs text-white/75">Saldo no começo do mês</p>
+            <p
+              className="mt-0.5 font-black whitespace-nowrap tabular-nums"
+              style={{ fontSize: 'clamp(0.9375rem, 4.6vw, 1.125rem)' }}
             >
-              <ReconciliationRow
-                label="= Saldo no fim do mês"
-                cents={reconciliation.closingBalanceCents}
-                strong
-              />
-            </div>
+              {money(reconciliation.openingBalanceCents)}
+            </p>
+          </div>
+          <div className="min-w-0 rounded-2xl bg-white/10 p-3">
+            <p className="text-xs text-white/75">Despesas do mês</p>
+            <p
+              className="mt-0.5 font-black whitespace-nowrap text-[#fb7185] tabular-nums"
+              style={{ fontSize: 'clamp(0.9375rem, 4.6vw, 1.125rem)' }}
+            >
+              {hideValues ? 'R$ ••••' : formatBRL(totals.expenseCents)}
+            </p>
           </div>
         </div>
+
+        <div
+          className="mt-4 space-y-1.5 rounded-2xl bg-white/10 p-3"
+          aria-label={`Reconciliação de ${month.label}: saldo no começo do mês, resultado do mês e saldo no fim do mês`}
+        >
+          <ReconciliationRow
+            label="Resultado do mês"
+            cents={reconciliation.resultCents}
+            signed
+            format={signedMoney}
+          />
+          {reconciliation.otherMovementsCents !== 0 && (
+            <>
+              <ReconciliationRow
+                label="Outros movimentos"
+                cents={reconciliation.otherMovementsCents}
+                signed
+                format={signedMoney}
+              />
+              <p className="text-[11px] text-white/60">
+                Saldo inicial de conta que entrou no mês ou ajuste fora de
+                entradas e saídas.
+              </p>
+            </>
+          )}
+          <div
+            className="border-t pt-1.5"
+            style={{ borderColor: 'rgb(255 255 255 / 0.2)' }}
+          >
+            <ReconciliationRow
+              label="= Saldo no fim do mês"
+              cents={reconciliation.closingBalanceCents}
+              strong
+              format={money}
+            />
+          </div>
+        </div>
+
         <div className="mt-3 space-y-1 [&_span]:!text-white/75">
           <DeltaText
             label="Entradas"
@@ -456,11 +608,185 @@ export function Dashboard({
           monthPending.pendingExpenseCents > 0) && (
           <p className="mt-3 rounded-2xl bg-white/10 px-3 py-2 text-xs text-white/85">
             Projeção de {month.label}: saldo de{' '}
-            <strong className="tabular-nums">{formatBRL(projected)}</strong>{' '}
+            <strong className="tabular-nums">
+              {money(projected)}
+            </strong>{' '}
             se os pendentes do mês se confirmarem (
-            {formatBRL(monthPending.pendingIncomeCents)} a receber ·{' '}
-            {formatBRL(monthPending.pendingExpenseCents)} a pagar).
+            {money(monthPending.pendingIncomeCents)} a receber ·{' '}
+            {money(monthPending.pendingExpenseCents)} a pagar).
           </p>
+        )}
+      </section>
+
+      <button
+        type="button"
+        onClick={() => onManagePlanning?.()}
+        className="w-full rounded-3xl bg-[#0b1020] p-5 text-left text-white dark:border dark:border-[#2a3357]"
+        aria-label={
+          activeGoals.length === 0
+            ? 'Cofrinhos: criar sua primeira meta'
+            : `Cofrinhos: ${money(goalsSavedCents)} guardados em ${activeGoals.length} metas`
+        }
+      >
+        <span className="flex items-center gap-2 text-sm font-bold">
+          <PiggyBank aria-hidden size={20} className="text-[#a3e635]" />
+          Guardado nos cofrinhos
+          <span className="ml-auto rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
+            {activeGoals.length === 0
+              ? 'Criar meta ›'
+              : `${activeGoals.length} ${activeGoals.length === 1 ? 'cofrinho' : 'cofrinhos'} ›`}
+          </span>
+        </span>
+        <span
+          className="mt-2 block font-black whitespace-nowrap tabular-nums"
+          style={{ fontSize: 'clamp(1.5rem, 8vw, 2rem)' }}
+        >
+          {money(goalsSavedCents)}
+        </span>
+        {activeGoals.length === 0 && (
+          <span className="mt-1 block text-sm text-white/75">
+            Crie sua primeira meta e guarde para o que importa.
+          </span>
+        )}
+      </button>
+
+      <section aria-label="Ações rápidas" className="grid grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => onNewTransaction('expense')}
+          className="gc-card flex flex-col items-center gap-2 p-4 font-bold"
+        >
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#fbbf24] text-[#0b1020]">
+            <Plus aria-hidden size={26} strokeWidth={3} />
+          </span>
+          Nova despesa
+        </button>
+        <button
+          type="button"
+          onClick={() => onNewTransaction('income')}
+          className="gc-card flex flex-col items-center gap-2 p-4 font-bold"
+        >
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#a3e635] text-[#0b1020]">
+            <ArrowDownLeft aria-hidden size={26} strokeWidth={3} />
+          </span>
+          Nova entrada
+        </button>
+        <button
+          type="button"
+          onClick={() => onManagePlanning?.()}
+          className="gc-card flex flex-col items-center gap-2 p-4 font-bold"
+        >
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#8b5cf6] text-white">
+            <PiggyBank aria-hidden size={26} />
+          </span>
+          Metas
+        </button>
+      </section>
+
+      <button
+        type="button"
+        onClick={() => onSeeTransactions()}
+        className="w-full rounded-full bg-[#0b1020] px-5 py-4 font-black text-white dark:border dark:border-[#2a3357]"
+      >
+        Ver lançamentos e detalhes do mês ›
+      </button>
+
+      <section className="gc-card p-5">
+        <h3 className="font-bold">Lançamentos de {month.label}</h3>
+        <label className="relative mt-3 block">
+          <Search
+            aria-hidden
+            size={18}
+            className="absolute top-1/2 left-3 -translate-y-1/2"
+            style={{ color: 'var(--gc-muted)' }}
+          />
+          <input
+            className="gc-input pl-10"
+            value={homeSearch}
+            onChange={(event) => setHomeSearch(event.target.value)}
+            placeholder="Buscar lançamento pelo nome ou valor…"
+            aria-label="Buscar lançamento pelo nome ou valor"
+            autoComplete="off"
+          />
+        </label>
+        {homeSearch.trim() && (
+          searchResults.length === 0 ? (
+            <p className="mt-3 text-sm" style={{ color: 'var(--gc-muted)' }}>
+              Nada neste mês bate com “{homeSearch.trim()}”.
+            </p>
+          ) : (
+            <>
+              <ul
+                className="mt-1 divide-y"
+                style={{ borderColor: 'var(--gc-border)' }}
+              >
+                {searchResults.map((tx) => (
+                  <TransactionRow
+                    key={tx.id}
+                    tx={tx}
+                    data={data}
+                    onTap={() => onEditTransaction(tx)}
+                  />
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={() => onSeeTransactions({ search: homeSearch })}
+                className="mt-2 text-sm font-semibold text-[#8b5cf6]"
+              >
+                Ver todos os resultados em Lançamentos ›
+              </button>
+            </>
+          )
+        )}
+        {expenseCategories.length > 0 && (
+          <>
+            <p
+              className="mt-4 text-xs font-bold tracking-wide uppercase"
+              style={{ color: 'var(--gc-muted)' }}
+            >
+              Maiores categorias do mês
+            </p>
+            <div className="-mx-5 mt-2 flex snap-x gap-3 overflow-x-auto px-5 pb-1">
+              {expenseCategories.slice(0, 8).map((item) => (
+                <button
+                  key={item.categoryId || item.name}
+                  type="button"
+                  onClick={() =>
+                    onSeeTransactions({
+                      categoryId: item.categoryId || '__none__',
+                    })
+                  }
+                  className="w-36 shrink-0 snap-start rounded-3xl border p-4 text-left"
+                  style={{
+                    borderColor: 'var(--gc-border)',
+                    background: 'var(--gc-surface-2)',
+                  }}
+                  aria-label={`Ver lançamentos de ${item.name} neste mês`}
+                >
+                  <span
+                    aria-hidden
+                    className="flex h-11 w-11 items-center justify-center rounded-full font-black text-[#0b1020]"
+                    style={{ background: item.color }}
+                  >
+                    {item.name.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="mt-2 block truncate font-bold">
+                    {item.name}
+                  </span>
+                  <span className="block font-black whitespace-nowrap tabular-nums">
+                    {money(item.totalCents)}
+                  </span>
+                  <span
+                    className="block text-xs"
+                    style={{ color: 'var(--gc-muted)' }}
+                  >
+                    {item.percent.toFixed(0)}% das despesas
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
         )}
       </section>
 
@@ -708,7 +1034,7 @@ export function Dashboard({
             </ul>
             <button
               type="button"
-              onClick={onNewTransaction}
+              onClick={() => onNewTransaction()}
               className="mt-2 w-full rounded-2xl bg-[#a3e635] px-4 py-3.5 font-black text-[#0b1020]"
             >
               + Novo lançamento
@@ -723,7 +1049,7 @@ export function Dashboard({
             <h3 className="flex-1 font-bold">Lançamentos recentes</h3>
             <button
               type="button"
-              onClick={onSeeTransactions}
+              onClick={() => onSeeTransactions()}
               className="text-sm font-semibold text-[#8b5cf6]"
             >
               Ver mês
@@ -780,6 +1106,35 @@ export function ReportsScreen({
   onEditTransaction: (tx: Transaction) => void
 }) {
   const [period, setPeriod] = useState<ReportPeriodKind>('month')
+  const [filter, setFilter] = useState<ReportFilter>(() => {
+    try {
+      return reportFilterFromValue(
+        window.localStorage.getItem(
+          `grana-clara:relatorio-recorte:${profile.id}`,
+        ),
+        data.categories,
+        data.accounts,
+      )
+    } catch {
+      return { kind: 'all' }
+    }
+  })
+  function changeFilter(next: ReportFilter) {
+    setFilter(next)
+    try {
+      window.localStorage.setItem(
+        `grana-clara:relatorio-recorte:${profile.id}`,
+        reportFilterToValue(next),
+      )
+    } catch {
+      // Sem armazenamento local, vale só nesta visita.
+    }
+  }
+  const filterLabel = reportFilterLabel(filter, data.categories, data.accounts)
+  const filteredTransactions = useMemo(
+    () => filterTransactions(data.transactions, filter, data.accounts),
+    [data.transactions, data.accounts, filter],
+  )
   const [customStart, setCustomStart] = useState(month.start)
   const [customEnd, setCustomEnd] = useState(todayISO())
   const [exportError, setExportError] = useState<string | null>(null)
@@ -801,12 +1156,14 @@ export function ReportsScreen({
         transactions: data.transactions,
         categories: data.categories,
         accounts: data.accounts,
+        filter,
       }),
-    [profile.name, range, data],
+    [profile.name, range, data, filter],
   )
   const evolution = useMemo(
-    () => monthlyEvolution(data.transactions, month, profile.monthStartDay, 6),
-    [data.transactions, month, profile.monthStartDay],
+    () =>
+      monthlyEvolution(filteredTransactions, month, profile.monthStartDay, 6),
+    [filteredTransactions, month, profile.monthStartDay],
   )
   const evolutionMax = Math.max(
     1,
@@ -911,15 +1268,81 @@ export function ReportsScreen({
         >
           Período: {range.label}
         </p>
+        <label className="mt-4 block">
+          <span className="mb-1 block text-sm font-bold">
+            O que você quer ver?
+          </span>
+          <select
+            className="gc-input"
+            aria-label="Recorte do relatório"
+            value={reportFilterToValue(filter)}
+            onChange={(event) =>
+              changeFilter(
+                reportFilterFromValue(
+                  event.target.value,
+                  data.categories,
+                  data.accounts,
+                ),
+              )
+            }
+          >
+            <option value="all">Todos (visão geral)</option>
+            <option value="card">Gastos com cartão</option>
+            <option value="expense">Só saídas</option>
+            <option value="income">Só entradas</option>
+            <option value="pix">Pix e transferências</option>
+            <option value="pending">Pendentes</option>
+            <optgroup label="Por categoria">
+              {data.categories
+                .filter((category) => !category.archived)
+                .map((category) => (
+                  <option key={category.id} value={`category:${category.id}`}>
+                    {category.name}
+                  </option>
+                ))}
+            </optgroup>
+            <optgroup label="Por conta">
+              {data.accounts.map((account) => (
+                <option key={account.id} value={`account:${account.id}`}>
+                  {accountDisplayName(account)}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </label>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-[#8b5cf6]/15 px-3 py-1 text-xs font-black text-[#8b5cf6]">
+            Recorte: {filterLabel}
+          </span>
+          {filter.kind !== 'all' && (
+            <button
+              type="button"
+              onClick={() => changeFilter({ kind: 'all' })}
+              className="text-xs font-bold text-[#8b5cf6]"
+            >
+              Voltar ao padrão (Todos)
+            </button>
+          )}
+        </div>
       </section>
 
       {!hasData ? (
         <section className="gc-card p-6 text-center">
-          <p className="font-bold">Nada neste período ainda</p>
+          <p className="font-bold">Nada neste recorte e período</p>
           <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
-            Lance receitas e despesas no botão + ou escolha outro período —
-            o relatório se monta sozinho com os seus dados.
+            Recorte “{filterLabel}” em {range.label}: nenhum lançamento.
+            Escolha outro recorte ou período, ou lance pelo botão + — o
+            relatório se monta sozinho com os seus dados.
           </p>
+          {filter.kind !== 'all' && (
+            <button
+              type="button"
+              onClick={() => changeFilter({ kind: 'all' })}
+              className="mt-3 rounded-2xl bg-[#a3e635] px-5 py-3 font-black text-[#0b1020]"
+            >
+              Ver todos
+            </button>
+          )}
         </section>
       ) : (
         <>
@@ -1025,7 +1448,7 @@ export function ReportsScreen({
           </section>
 
           <section className="gc-card p-5">
-            <h3 className="font-bold">Entradas × saídas — últimos 6 meses</h3>
+            <h3 className="font-bold">Entradas × saídas — últimos 6 meses{filter.kind !== 'all' ? ` (${filterLabel})` : ''}</h3>
             <p className="mb-3 text-xs" style={{ color: 'var(--gc-muted)' }}>
               Meses financeiros até {month.label}, só pagos.
             </p>
@@ -1095,8 +1518,9 @@ export function ReportsScreen({
           Exportar relatório
         </h3>
         <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
-          Gerado neste aparelho, com os dados do perfil {profile.name} no
-          período escolhido. Nada é enviado para servidor.
+          Gerado neste aparelho, com os dados do perfil {profile.name}, no
+          recorte “{filterLabel}” e no período escolhido. Nada é enviado
+          para servidor.
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button

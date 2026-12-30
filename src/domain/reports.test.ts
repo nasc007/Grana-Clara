@@ -6,11 +6,17 @@ import {
   buildReportData,
   categoryTotals,
   compareWithPrevious,
+  consumedPercent,
   cumulativeByDay,
+  filterTransactions,
+  greetingForHour,
   largestExpenses,
   monthlyEvolution,
   pendingByDueDate,
   rangeOfMonth,
+  reportFilterFromValue,
+  reportFilterLabel,
+  reportFilterToValue,
   reportRange,
   reportSummary,
   reportToCsv,
@@ -51,6 +57,11 @@ const accounts: Account[] = [
   {
     id: 'conta-2', profileId: 'perfil-1', name: 'Reserva exemplo', type: 'savings',
     color: '#A3E635', icon: 'piggy-bank', initialBalanceCents: 0,
+    initialBalanceDate: '2026-12-01', archived: false, createdAt: '', updatedAt: '',
+  },
+  {
+    id: 'cartao-1', profileId: 'perfil-1', name: 'Cartão exemplo', type: 'credit_card',
+    color: '#FB7185', icon: 'credit-card', initialBalanceCents: 0,
     initialBalanceDate: '2026-12-01', archived: false, createdAt: '', updatedAt: '',
   },
 ]
@@ -265,5 +276,106 @@ describe('exportação', () => {
     expect(html).toContain('3.000,00')
     expect(html).toContain('Maiores despesas')
     expect(html).not.toContain('Fora do período')
+  })
+})
+
+
+describe('% consumido e saudação', () => {
+  it('despesas divididas pelas entradas; sem entradas é null', () => {
+    expect(consumedPercent(100_000, 68_700)).toBeCloseTo(68.7)
+    expect(consumedPercent(100_000, 150_000)).toBeCloseTo(150)
+    expect(consumedPercent(0, 10_000)).toBeNull()
+    expect(consumedPercent(0, 0)).toBeNull()
+  })
+
+  it('saudação pelo horário', () => {
+    expect(greetingForHour(8)).toBe('Bom dia')
+    expect(greetingForHour(13)).toBe('Boa tarde')
+    expect(greetingForHour(20)).toBe('Boa noite')
+    expect(greetingForHour(2)).toBe('Boa noite')
+  })
+})
+
+describe('recortes do relatório', () => {
+  const all = [
+    tx({ id: 'salario', type: 'income', amountCents: 300_000, categoryId: 'cat-salario', description: 'Salário exemplo' }),
+    tx({ id: 'mercado-cartao', amountCents: 40_000, accountId: 'cartao-1', description: 'Mercado exemplo' }),
+    tx({ id: 'mercado-conta', amountCents: 25_000, description: 'Feira exemplo' }),
+    tx({ id: 'pix', amountCents: 15_000, categoryId: 'cat-casa', description: 'DEBITO PIX - Pagamento exemplo' }),
+    tx({ id: 'transferencia', type: 'transfer', amountCents: 20_000, categoryId: undefined, destinationAccountId: 'conta-2', description: 'Para a reserva' }),
+    tx({ id: 'pendente', amountCents: 9_000, categoryId: 'cat-casa', status: 'pending', description: 'Conta a pagar exemplo' }),
+  ]
+  const ids = (list: Transaction[]) => list.map((item) => item.id)
+
+  it('padrão Todos não filtra nada', () => {
+    expect(ids(filterTransactions(all, { kind: 'all' }, accounts))).toEqual(ids(all))
+    expect(reportFilterLabel({ kind: 'all' }, categories, accounts)).toBe('Todos')
+  })
+
+  it('cartão, categoria, conta, entradas, saídas, Pix e pendentes', () => {
+    expect(ids(filterTransactions(all, { kind: 'card' }, accounts))).toEqual(['mercado-cartao'])
+    expect(ids(filterTransactions(all, { kind: 'category', categoryId: 'cat-mercado' }, accounts)))
+      .toEqual(['mercado-cartao', 'mercado-conta'])
+    expect(ids(filterTransactions(all, { kind: 'account', accountId: 'conta-2' }, accounts)))
+      .toEqual(['transferencia'])
+    expect(ids(filterTransactions(all, { kind: 'income' }, accounts))).toEqual(['salario'])
+    expect(ids(filterTransactions(all, { kind: 'expense' }, accounts)))
+      .toEqual(['mercado-cartao', 'mercado-conta', 'pix', 'pendente'])
+    expect(ids(filterTransactions(all, { kind: 'pix' }, accounts)))
+      .toEqual(['pix', 'transferencia'])
+    expect(ids(filterTransactions(all, { kind: 'pending' }, accounts))).toEqual(['pendente'])
+  })
+
+  it('rótulos e serialização da escolha lembrada', () => {
+    expect(reportFilterLabel({ kind: 'card' }, categories, accounts)).toBe('Gastos com cartão')
+    expect(reportFilterLabel({ kind: 'category', categoryId: 'cat-mercado' }, categories, accounts))
+      .toBe('Categoria: Alimentação (mercado)')
+    const value = reportFilterToValue({ kind: 'category', categoryId: 'cat-casa' })
+    expect(reportFilterFromValue(value, categories, accounts))
+      .toEqual({ kind: 'category', categoryId: 'cat-casa' })
+    // Escolha lembrada de categoria/conta que sumiu volta ao padrão.
+    expect(reportFilterFromValue('category:sumiu', categories, accounts)).toEqual({ kind: 'all' })
+    expect(reportFilterFromValue('account:sumiu', categories, accounts)).toEqual({ kind: 'all' })
+    expect(reportFilterFromValue('card', categories, accounts)).toEqual({ kind: 'card' })
+    expect(reportFilterFromValue(null, categories, accounts)).toEqual({ kind: 'all' })
+  })
+
+  it('buildReportData com recorte filtra totais e exportações trazem o recorte', () => {
+    const month = financialMonthOf('2026-12-15', 1)
+    const report = buildReportData({
+      profileName: 'Perfil exemplo',
+      range: rangeOfMonth(month),
+      transactions: all,
+      categories,
+      accounts,
+      today: '2026-12-31',
+      filter: { kind: 'card' },
+    })
+    expect(report.filterLabel).toBe('Gastos com cartão')
+    expect(report.summary.incomeCents).toBe(0)
+    expect(report.summary.expenseCents).toBe(40_000)
+    expect(report.transactions.map((item) => item.id)).toEqual(['mercado-cartao'])
+    expect(reportToCsv(report)).toContain('Recorte;Gastos com cartão')
+    expect(reportToCsv(report)).not.toContain('Feira exemplo')
+    expect(reportToHtml(report)).toContain('Recorte: Gastos com cartão')
+    expect(reportToHtml(report)).not.toContain('Feira exemplo')
+  })
+
+  it('recorte por categoria combina com o período', () => {
+    const month = financialMonthOf('2026-12-15', 1)
+    const report = buildReportData({
+      profileName: 'Perfil exemplo',
+      range: rangeOfMonth(month),
+      transactions: [
+        ...all,
+        tx({ id: 'mercado-novembro', amountCents: 99_000, date: '2026-11-10', description: 'Mercado mês anterior' }),
+      ],
+      categories,
+      accounts,
+      today: '2026-12-31',
+      filter: { kind: 'category', categoryId: 'cat-mercado' },
+    })
+    expect(report.summary.expenseCents).toBe(65_000)
+    expect(report.filterLabel).toBe('Categoria: Alimentação (mercado)')
   })
 })

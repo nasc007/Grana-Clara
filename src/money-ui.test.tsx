@@ -329,8 +329,8 @@ describe('reconciliação no cartão do dashboard', () => {
     expect(screen.getByText('Saldo total das contas hoje')).toBeTruthy()
     expect(screen.getByText('Saldo no começo do mês')).toBeTruthy()
     expect(screen.getByText(/-R\$\s*286,35/)).toBeTruthy()
-    // Resultado do mês aparece nos totais e na reconciliação, com sinal.
-    expect(screen.getAllByText('Resultado do mês').length).toBeGreaterThanOrEqual(2)
+    // Novo layout: resultado aparece uma vez, na reconciliação, com sinal.
+    expect(screen.getAllByText('Resultado do mês')).toHaveLength(1)
     expect(screen.getByText(/\+R\$\s*528,81/)).toBeTruthy()
     expect(screen.getByText('= Saldo no fim do mês')).toBeTruthy()
     expect(screen.getAllByText(/R\$\s*242,46/).length).toBeGreaterThanOrEqual(2)

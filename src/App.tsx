@@ -36,6 +36,7 @@ import {
   todayISO,
   type FinancialMonth,
   type Transaction,
+  type TransactionType,
 } from './domain/finance'
 import {
   getLastAccountId,
@@ -50,6 +51,7 @@ import {
   type FinanceData,
 } from './finance-ui'
 import { Dashboard, ReportsScreen } from './reports-ui'
+import { greetingForHour } from './domain/reports'
 import { ImportScreen } from './import-ui'
 import { GoalsSection, RecurrencesSection } from './planning-ui'
 import {
@@ -236,7 +238,15 @@ export default function App() {
   const [month, setMonth] = useState<FinancialMonth>(() =>
     financialMonthOf(todayISO(), 1),
   )
-  const [txSheet, setTxSheet] = useState<'new' | Transaction | null>(null)
+  const [txSheet, setTxSheet] = useState<
+    { kind: 'new'; type?: TransactionType } | Transaction | null
+  >(null)
+  // Busca/categoria vindas da tela inicial para a aba Lançamentos.
+  const [txFilter, setTxFilter] = useState<{
+    search: string
+    categoryId: string
+    nonce: number
+  }>({ search: '', categoryId: '', nonce: 0 })
   const [applyUpdate, setApplyUpdate] = useState<ApplyUpdate | null>(null)
 
   // Etapa 6: service worker (offline) + aviso de nova versão.
@@ -287,12 +297,30 @@ export default function App() {
     void loadFinance()
   }, [active, loadFinance])
 
-  function openNewTransaction() {
+  function openNewTransaction(type?: TransactionType) {
     if (finance.accounts.every((account) => account.archived)) {
       setTab('mais')
       return
     }
-    setTxSheet('new')
+    setTxSheet({ kind: 'new', type })
+  }
+
+  function seeTransactions(filter?: { search?: string; categoryId?: string }) {
+    setTxFilter((current) => ({
+      search: filter?.search ?? '',
+      categoryId: filter?.categoryId ?? '',
+      nonce: current.nonce + 1,
+    }))
+    setTab('lancamentos')
+  }
+
+  function seeGoals() {
+    setTab('mais')
+    window.setTimeout(() => {
+      document
+        .getElementById('metas')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 60)
   }
 
   useEffect(() => {
@@ -414,9 +442,9 @@ export default function App() {
         <Avatar profile={active} size={40} />
         <div className="flex-1">
           <p className="text-xs" style={{ color: 'var(--gc-muted)' }}>
-            Olá,
+            {greetingForHour(new Date().getHours())},
           </p>
-          <p className="leading-tight font-bold">{active.name}</p>
+          <p className="leading-tight text-lg font-black">{active.name}</p>
         </div>
         <span className="rounded-full bg-[#a3e635]/20 px-3 py-1 text-xs font-bold text-[#65a30d] dark:text-[#a3e635]">
           v1
@@ -436,16 +464,19 @@ export default function App() {
             }
             onNewTransaction={openNewTransaction}
             onManageAccounts={() => setTab('mais')}
-            onSeeTransactions={() => setTab('lancamentos')}
+            onSeeTransactions={seeTransactions}
             onSeeReports={() => setTab('relatorios')}
             onEditTransaction={(tx) => setTxSheet(tx)}
             onChanged={loadFinance}
-            onManagePlanning={() => setTab('mais')}
+            onManagePlanning={seeGoals}
           />
         )}
 
         {tab === 'lancamentos' && (
           <TransactionsScreen
+            key={txFilter.nonce}
+            initialSearch={txFilter.search}
+            initialCategoryId={txFilter.categoryId}
             profile={active}
             data={finance}
             month={month}
@@ -455,7 +486,7 @@ export default function App() {
               )
             }
             onChanged={loadFinance}
-            onNew={openNewTransaction}
+            onNew={() => openNewTransaction()}
             onEdit={(tx) => setTxSheet(tx)}
           />
         )}
@@ -533,7 +564,7 @@ export default function App() {
               profile={active}
               data={finance}
               onChanged={loadFinance}
-              onNewTransaction={openNewTransaction}
+              onNewTransaction={() => openNewTransaction()}
             />
             <CategoriesSection
               profile={active}
@@ -615,7 +646,7 @@ export default function App() {
       <button
         type="button"
         aria-label="Novo lançamento"
-        onClick={openNewTransaction}
+        onClick={() => openNewTransaction()}
         className="fixed right-5 bottom-24 z-20 flex h-16 w-16 items-center justify-center rounded-full bg-[#a3e635] text-[#0b1020] shadow-xl shadow-black/30"
       >
         <Plus aria-hidden size={32} strokeWidth={3} />
@@ -625,7 +656,8 @@ export default function App() {
         <TransactionFormSheet
           profile={active}
           data={finance}
-          initial={txSheet === 'new' ? undefined : txSheet}
+          initial={'kind' in txSheet ? undefined : txSheet}
+          defaultType={'kind' in txSheet ? txSheet.type : undefined}
           defaultAccountId={getLastAccountId(active.id) ?? undefined}
           onClose={() => setTxSheet(null)}
           onSaved={loadFinance}

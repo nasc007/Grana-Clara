@@ -24,15 +24,23 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
 - ✅ Lista do mês financeiro (respeita o dia de início do perfil), agrupada
   por dia, com busca e filtros por tipo, conta e categoria e totais de
   entradas/saídas/resultado do período visível
-- ✅ Dashboard na Início: saldo total, entradas/saídas/resultado do mês
-  financeiro com navegação ‹ ›, comparação com o mês anterior, gasto por
-  categoria em barras com % e valor, evolução acumulada do mês em gráfico,
-  pendentes a vencer, contas com saldo e lançamentos recentes
-- ✅ Aba Relatórios: período mês/trimestre/ano/personalizado, despesas e
-  receitas por categoria, movimento por conta (transferência separada),
-  entradas × saídas dos últimos 6 meses, maiores despesas e média diária;
-  exportação em PDF (imprimir/salvar, tema claro) e planilha CSV para Excel,
-  gerados no aparelho
+- ✅ Tela inicial: saudação pelo horário com nome/avatar do perfil, cartão
+  do mês financeiro com navegação ‹ › (entradas, saldo em destaque com olho
+  para ocultar/mostrar valores, barra de % consumido = despesas ÷ entradas,
+  saldo no começo do mês e despesas lado a lado, reconciliação até o saldo
+  no fim do mês), cartão de cofrinhos (total guardado nas metas ativas),
+  ações rápidas (nova despesa, nova entrada, metas), busca de lançamento
+  por nome ou valor, cartões das maiores categorias do mês e, abaixo, o
+  dashboard: comparação com o mês anterior, gasto por categoria em barras,
+  evolução acumulada, pendentes a vencer, contas e lançamentos recentes
+- ✅ Aba Relatórios: padrão "Todos" (visão geral) com recortes à escolha —
+  gastos com cartão, por categoria, por conta, só entradas, só saídas, Pix
+  e transferências e pendentes — combinados com o período
+  mês/trimestre/ano/personalizado; o recorte filtra totais, categorias,
+  contas, evolução de 6 meses, maiores despesas e exportações, aparece no
+  relatório e na exportação, e a última escolha fica lembrada no aparelho
+  (sempre dá para voltar ao padrão); exportação em PDF (imprimir/salvar,
+  tema claro) e planilha CSV para Excel, gerados no aparelho
 - ✅ Tema Claro / Escuro / Automático e paleta arrojada azul-noite `#0B1020`,
   verde-lima `#A3E635`, violeta `#8B5CF6`
 - ✅ Importação de extrato da Ailos/Viacredi em CSV (principal), PDF

@@ -893,7 +893,7 @@ export function GoalsSection({
   }
 
   return (
-    <section className="gc-card p-5">
+    <section id="metas" className="gc-card scroll-mt-4 p-5">
       <div className="flex items-center gap-2">
         <h3 className="flex flex-1 items-center gap-2 font-bold">
           <Target aria-hidden size={18} className="text-[#a3e635]" />

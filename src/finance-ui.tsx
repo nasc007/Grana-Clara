@@ -834,6 +834,7 @@ export function TransactionFormSheet({
   data,
   initial,
   defaultAccountId,
+  defaultType,
   onClose,
   onSaved,
 }: {
@@ -841,11 +842,15 @@ export function TransactionFormSheet({
   data: FinanceData
   initial?: Transaction
   defaultAccountId?: string
+  /** Tipo já escolhido ao abrir lançamento novo (ações rápidas do Início). */
+  defaultType?: TransactionType
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
   const activeAccounts = data.accounts.filter((account) => !account.archived)
-  const [type, setType] = useState<TransactionType>(initial?.type ?? 'expense')
+  const [type, setType] = useState<TransactionType>(
+    initial?.type ?? defaultType ?? 'expense',
+  )
   const [amount, setAmount] = useState(
     initial ? centsToInput(initial.amountCents) : '',
   )
@@ -1536,6 +1541,33 @@ export function TransactionRow({
   )
 }
 
+/**
+ * Busca de lançamento por nome ou valor: descrição, observação, categoria,
+ * tags e o valor digitado ("45,90", "45.90" ou "4590" centavos batem).
+ */
+export function transactionMatchesSearch(
+  tx: Transaction,
+  term: string,
+  categories: Category[],
+): boolean {
+  const normalized = term.trim().toLowerCase()
+  if (!normalized) return true
+  const category = categories.find((c) => c.id === tx.categoryId)
+  const haystack = [
+    tx.description,
+    tx.observation ?? '',
+    category?.name ?? '',
+    ...tx.tags,
+  ]
+    .join(' ')
+    .toLowerCase()
+  if (haystack.includes(normalized)) return true
+  const cents = parseMoneyToCents(normalized)
+  if (cents !== null && Math.abs(cents) === tx.amountCents) return true
+  const digits = normalized.replace(/\D/g, '')
+  return digits.length > 0 && String(tx.amountCents) === digits
+}
+
 export function TransactionsScreen({
   profile,
   data,
@@ -1544,6 +1576,8 @@ export function TransactionsScreen({
   onChanged,
   onNew,
   onEdit,
+  initialSearch = '',
+  initialCategoryId = '',
 }: {
   profile: Profile
   data: FinanceData
@@ -1552,11 +1586,14 @@ export function TransactionsScreen({
   onChanged: () => Promise<void>
   onNew: () => void
   onEdit: (tx: Transaction) => void
+  /** Busca/categoria vindas da tela inicial. */
+  initialSearch?: string
+  initialCategoryId?: string
 }) {
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch)
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all')
   const [accountFilter, setAccountFilter] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState(initialCategoryId)
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase()
@@ -1570,18 +1607,11 @@ export function TransactionsScreen({
       ) {
         return false
       }
-      if (categoryFilter && tx.categoryId !== categoryFilter) return false
-      if (term) {
-        const category = data.categories.find((c) => c.id === tx.categoryId)
-        const haystack = [
-          tx.description,
-          tx.observation ?? '',
-          category?.name ?? '',
-          ...tx.tags,
-        ]
-          .join(' ')
-          .toLowerCase()
-        if (!haystack.includes(term)) return false
+      if (categoryFilter === '__none__') {
+        if (tx.categoryId) return false
+      } else if (categoryFilter && tx.categoryId !== categoryFilter) return false
+      if (term && !transactionMatchesSearch(tx, term, data.categories)) {
+        return false
       }
       return true
     })
@@ -1654,7 +1684,7 @@ export function TransactionsScreen({
             className="gc-input pl-10"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Buscar descrição, categoria ou tag…"
+            placeholder="Buscar lançamento pelo nome ou valor…"
             aria-label="Buscar lançamentos"
             autoComplete="off"
           />
