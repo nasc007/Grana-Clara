@@ -5,6 +5,7 @@ import {
 import {
   classifyLines,
   extractPdfCells,
+  findDuplicateGroups,
   looksLikeAilosCardFatura,
   looksLikeOfx,
   normalizeDescription,
@@ -194,6 +195,40 @@ export async function confirmImport(
         if (item.classification === 'duplicate') continue
         if (item.classification === 'doubtful') {
           if (item.doubtfulAction === 'skip') continue
+          if (item.doubtfulAction === 'merge' && item.existingMatchId) {
+            const existingTx = await db.transactions.get(item.existingMatchId)
+            if (existingTx && existingTx.profileId === profileId) {
+              // Mesmo lançamento de outro formato (ou com sinal trocado de
+              // importação antiga): mantém o existente, corrige tipo/sinal
+              // e identidade, preservando categoria/edições do usuário.
+              const editedDescription =
+                existingTx.description !==
+                (existingTx.originalDescription ?? existingTx.description)
+              await db.transactions.put({
+                ...existingTx,
+                type: line.type,
+                amountCents: line.amountCents,
+                date: line.date,
+                origin: 'imported',
+                status: 'paid',
+                description: editedDescription
+                  ? existingTx.description
+                  : line.description,
+                needsReview:
+                  existingTx.categoryId || line.cardPayment
+                    ? undefined
+                    : existingTx.needsReview,
+                cardPayment: line.cardPayment || undefined,
+                fingerprint: item.fingerprint,
+                documentId: line.documentId,
+                originalDescription: line.description,
+                statementDate: line.statementDate,
+                updatedAt: now,
+              })
+              mergedCount++
+              continue
+            }
+          }
           if (item.doubtfulAction === 'merge' && item.manualMatchId) {
             const manual = await db.transactions.get(item.manualMatchId)
             if (manual && manual.profileId === profileId) {
@@ -316,6 +351,137 @@ export async function undoImport(
     await db.imports.put({ ...record, undoneAt: nowISO() })
   })
   return { removed: mine.length, editedRemoved }
+}
+
+
+// ------------------------------------------------- limpeza de duplicados
+
+export interface DuplicateCleanupGroup {
+  key: string
+  date: string
+  amountCents: number
+  description: string
+  keeper: Transaction
+  candidates: Array<{
+    transaction: Transaction
+    /** Manual: nunca pré-marcado; só sai com confirmação item a item. */
+    manual: boolean
+    /** Efeito no saldo da conta se este candidato for removido. */
+    balanceEffectCents: number
+  }>
+}
+
+export interface DuplicateCleanupPreview {
+  accountId: string
+  groups: DuplicateCleanupGroup[]
+  balanceBeforeCents: number
+}
+
+/** Efeito no saldo calculado da conta ao remover um lançamento. */
+function removalBalanceEffect(
+  account: { id: string; initialBalanceDate: string },
+  tx: Transaction,
+): number {
+  if (tx.status !== 'paid' || tx.date < account.initialBalanceDate) return 0
+  if (tx.type === 'income') return -tx.amountCents
+  if (tx.type === 'expense') return tx.amountCents
+  return 0
+}
+
+/**
+ * Prévia da limpeza de duplicados de uma conta: grupos prováveis (mesma
+ * data/valor/descrição, vindos de importações em formatos diferentes),
+ * quem fica, candidatos à remoção e saldo atual. Nada é removido aqui.
+ */
+export async function previewDuplicateCleanup(
+  profileId: string,
+  accountId: string,
+): Promise<DuplicateCleanupPreview> {
+  const account = await db.accounts.get(accountId)
+  if (!account || account.profileId !== profileId) {
+    throw new Error('Escolha uma conta deste perfil para limpar duplicados.')
+  }
+  const transactions = await listTransactions(profileId)
+  const groups = findDuplicateGroups(accountId, transactions).map((group) => ({
+    key: group.key,
+    date: group.date,
+    amountCents: group.amountCents,
+    description: group.description,
+    keeper: group.keeper,
+    candidates: group.candidates.map((tx) => ({
+      transaction: tx,
+      manual: tx.origin === 'manual',
+      balanceEffectCents: removalBalanceEffect(account, tx),
+    })),
+  }))
+  return {
+    accountId,
+    groups,
+    balanceBeforeCents: accountBalanceCents(account, transactions),
+  }
+}
+
+/**
+ * Remove os duplicados confirmados na prévia. Só aceita IDs que sejam
+ * candidatos detectados nesta conta (nunca o lançamento que fica, nunca
+ * lançamento de outro perfil/conta). Categoria/observação/tags de uma
+ * cópia removida são aproveitadas no lançamento que fica, se ele ainda
+ * não tiver — assim manter a cópia certa não perde a categorização.
+ */
+export async function cleanDuplicates(
+  profileId: string,
+  accountId: string,
+  removeIds: string[],
+): Promise<{ removed: number; balanceBeforeCents: number; balanceAfterCents: number }> {
+  const account = await db.accounts.get(accountId)
+  if (!account || account.profileId !== profileId) {
+    throw new Error('Conta não encontrada neste perfil.')
+  }
+  const preview = await previewDuplicateCleanup(profileId, accountId)
+  const candidateToKeeper = new Map<string, Transaction>()
+  for (const group of preview.groups) {
+    for (const candidate of group.candidates) {
+      candidateToKeeper.set(candidate.transaction.id, group.keeper)
+    }
+  }
+  const uniqueIds = [...new Set(removeIds)]
+  for (const id of uniqueIds) {
+    if (!candidateToKeeper.has(id)) {
+      throw new Error(
+        'Um dos lançamentos marcados não é duplicado detectado nesta conta. Refaça a verificação antes de remover.',
+      )
+    }
+  }
+  const now = nowISO()
+  await db.transaction('rw', db.transactions, async () => {
+    for (const id of uniqueIds) {
+      const removed = await db.transactions.get(id)
+      const keeperRef = candidateToKeeper.get(id)!
+      const keeper = await db.transactions.get(keeperRef.id)
+      if (removed && keeper && keeper.profileId === profileId) {
+        const merged: Transaction = {
+          ...keeper,
+          categoryId: keeper.categoryId ?? removed.categoryId,
+          observation: keeper.observation ?? removed.observation,
+          tags: keeper.tags.length > 0 ? keeper.tags : removed.tags,
+          needsReview:
+            keeper.categoryId || removed.categoryId
+              ? undefined
+              : keeper.needsReview,
+          updatedAt:
+            keeper.categoryId || !removed.categoryId ? keeper.updatedAt : now,
+        }
+        if (merged !== keeper) await db.transactions.put(merged)
+      }
+    }
+    await db.transactions.bulkDelete(uniqueIds)
+  })
+  const transactions = await listTransactions(profileId)
+  return {
+    removed: uniqueIds.length,
+    balanceBeforeCents: preview.balanceBeforeCents,
+    balanceAfterCents: accountBalanceCents(account, transactions),
+  }
 }
 
 // ------------------------------------------------- fila a revisar e regras

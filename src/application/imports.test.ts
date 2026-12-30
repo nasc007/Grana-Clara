@@ -17,10 +17,12 @@ import {
 import {
   buildPreview,
   categorizeReviewItem,
+  cleanDuplicates,
   confirmImport,
   flipPreviewSigns,
   listImports,
   listReviewQueue,
+  previewDuplicateCleanup,
   undoImport,
 } from './imports'
 
@@ -668,5 +670,147 @@ describe('importação da fatura do cartão Ailos (PDF)', () => {
     )
     expect(otherPreview.newCount).toBe(2)
     expect(await listTransactions(other.id)).toHaveLength(0)
+  })
+})
+
+describe('duplicidade entre formatos e limpeza', () => {
+  const OFX_AILOS = `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+<DTSTART>20261202<DTEND>20261202
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261202<TRNAMT>150,00<FITID>0<MEMO>CARTAO DEBITO - SUPERMERCADO EXEMPLO</STMTTRN>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261202<TRNAMT>500,00<FITID>0<MEMO>CREDITO PIX - Recebimento externo Pix</STMTTRN>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261202<TRNAMT>50,00<FITID>0<MEMO>DEBITO PIX - Pagamento Externo Pix</STMTTRN>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261202<TRNAMT>50,00<FITID>0<MEMO>DEBITO PIX - Pagamento Externo Pix</STMTTRN>
+</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
+
+  it('CSV depois OFX do mesmo período não duplica (FITID vazio/0)', async () => {
+    const { profile, account } = await setup()
+    await confirmImport(
+      profile.id,
+      'extrato.csv',
+      await buildPreview(profile.id, account.id, parseAilosCsv(CSV)),
+    )
+    const preview = await buildPreview(
+      profile.id,
+      account.id,
+      parseOfx(OFX_AILOS),
+    )
+    expect(preview.newCount).toBe(0)
+    expect(preview.duplicateCount).toBe(4)
+    const result = await confirmImport(profile.id, 'extrato.ofx', preview)
+    expect(result.createdCount).toBe(0)
+    expect(await listTransactions(profile.id)).toHaveLength(4)
+  })
+
+  it('reimportar após importação invertida corrige o sinal sem duplicar', async () => {
+    const { profile, account } = await setup()
+    const statement = parseAilosCsv(CSV)
+    const inverted = {
+      ...statement,
+      lines: statement.lines.map((line) => ({
+        ...line,
+        type: line.type === 'income' ? ('expense' as const) : ('income' as const),
+      })),
+      initialBalanceCents: undefined,
+      finalBalanceCents: undefined,
+    }
+    await confirmImport(
+      profile.id,
+      'invertido.csv',
+      await buildPreview(profile.id, account.id, inverted),
+    )
+    const preview = await buildPreview(profile.id, account.id, statement)
+    expect(preview.newCount).toBe(0)
+    expect(preview.doubtfulCount).toBe(4)
+    expect(
+      preview.lines.every((l) => l.doubtfulReason === 'sign-mismatch'),
+    ).toBe(true)
+    const result = await confirmImport(profile.id, 'extrato.csv', preview)
+    expect(result.createdCount).toBe(0)
+    expect(result.mergedCount).toBe(4)
+    const txs = await listTransactions(profile.id)
+    expect(txs).toHaveLength(4)
+    expect(accountBalanceCents(account, txs)).toBe(125_000)
+  })
+
+  it('limpeza remove excedente mantendo categorizado e mostra efeito no saldo', async () => {
+    const { profile, account } = await setup()
+    await confirmImport(
+      profile.id,
+      'extrato.csv',
+      await buildPreview(profile.id, account.id, parseAilosCsv(CSV)),
+    )
+    const txs = await listTransactions(profile.id)
+    const market = txs.find((tx) => tx.description.includes('SUPERMERCADO'))!
+    const categories = await listCategories(profile.id)
+    const food = categories.find((c) => c.name === 'Alimentação (mercado)')!
+    await db.transactions.put({ ...market, categoryId: food.id, needsReview: undefined })
+    // Cópia criada por importação em outro formato (identidade diferente).
+    await db.transactions.add({
+      ...market,
+      id: 'copia-ofx',
+      categoryId: undefined,
+      needsReview: true,
+      fingerprint: 'identidade-ofx',
+      documentId: undefined,
+      importId: 'outra-importacao',
+    })
+    const preview = await previewDuplicateCleanup(profile.id, account.id)
+    const group = preview.groups.find((g) => g.keeper.id === market.id)!
+    expect(group).toBeDefined()
+    expect(group.candidates.map((c) => c.transaction.id)).toEqual(['copia-ofx'])
+    expect(group.candidates[0].manual).toBe(false)
+    // Remover despesa duplicada devolve o valor ao saldo.
+    expect(group.candidates[0].balanceEffectCents).toBe(15_000)
+    // O lançamento que fica nunca pode ser removido pela limpeza.
+    await expect(
+      cleanDuplicates(profile.id, account.id, [market.id]),
+    ).rejects.toThrow()
+    const result = await cleanDuplicates(profile.id, account.id, ['copia-ofx'])
+    expect(result.removed).toBe(1)
+    expect(result.balanceAfterCents).toBe(result.balanceBeforeCents + 15_000)
+    const after = await listTransactions(profile.id)
+    expect(after.find((tx) => tx.id === market.id)?.categoryId).toBe(food.id)
+    expect(after.some((tx) => tx.id === 'copia-ofx')).toBe(false)
+  })
+
+  it('manual equivalente aparece como candidato manual, nunca pré-marcado pela API', async () => {
+    const { profile, account } = await setup()
+    await confirmImport(
+      profile.id,
+      'extrato.csv',
+      await buildPreview(profile.id, account.id, parseAilosCsv(CSV)),
+    )
+    const categories = await listCategories(profile.id)
+    const manual = await createTransaction(profile.id, {
+      type: 'expense',
+      amountCents: 15_000,
+      date: '2026-12-02',
+      accountId: account.id,
+      categoryId: categories.find((c) => c.kind === 'expense')!.id,
+      description: 'CARTAO DEBITO - SUPERMERCADO EXEMPLO',
+      tags: '',
+      status: 'paid',
+    })
+    // Manual sem categoria/editado perde para o importado categorizado.
+    await db.transactions.put({
+      ...manual,
+      categoryId: undefined,
+      needsReview: true,
+      updatedAt: manual.createdAt,
+    })
+    const preview = await previewDuplicateCleanup(profile.id, account.id)
+    const candidate = preview.groups
+      .flatMap((g) => g.candidates)
+      .find((c) => c.transaction.id === manual.id)
+    expect(candidate?.manual).toBe(true)
+    // Sem confirmação explícita (ID não enviado), nada sai.
+    const result = await cleanDuplicates(profile.id, account.id, [])
+    expect(result.removed).toBe(0)
+    expect(
+      (await listTransactions(profile.id)).some((tx) => tx.id === manual.id),
+    ).toBe(true)
   })
 })

@@ -85,6 +85,40 @@ export function lineFingerprint(accountId: string, line: ParsedLine): string {
   ].join('|')
 }
 
+/**
+ * Impressão digital secundária: mesma conta, data do extrato, valor
+ * absoluto e descrição normalizada — SEM tipo/sinal e SEM documento/ID.
+ * Existe porque a identidade principal muda entre formatos do mesmo banco
+ * (CSV traz documento, OFX da Ailos traz FITID vazio/0) e porque uma
+ * importação antiga com sinais trocados gravou o tipo invertido: nos dois
+ * casos a principal não casa e a reimportação duplicava. A secundária só
+ * é comparada por contagem de ocorrências contra lançamentos já
+ * importados, então dois Pix idênticos legítimos continuam sendo dois.
+ */
+export function lineSecondaryFingerprint(
+  accountId: string,
+  line: ParsedLine,
+): string {
+  return [
+    accountId,
+    'sec',
+    line.statementDate,
+    String(line.amountCents),
+    normalizeDescription(line.description),
+  ].join('|')
+}
+
+/** Secundária de um lançamento já gravado (descrição original do banco). */
+export function transactionSecondaryFingerprint(tx: Transaction): string {
+  return [
+    tx.accountId,
+    'sec',
+    tx.statementDate ?? tx.date,
+    String(tx.amountCents),
+    normalizeDescription(tx.originalDescription ?? tx.description),
+  ].join('|')
+}
+
 function brDateToISO(text: string): string | null {
   const match = text.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})/)
   if (!match) return null
@@ -970,6 +1004,14 @@ export interface ClassifiedLine {
   classification: LineClassification
   /** Lançamento manual possivelmente equivalente (só duvidoso). */
   manualMatchId?: string
+  /**
+   * Lançamento já importado possivelmente equivalente (só duvidoso):
+   * mesmo lançamento vindo de outro formato (CSV × OFX) com descrição
+   * um pouco diferente, ou com o sinal trocado de uma importação antiga.
+   * Mesclar mantém o existente (corrigindo o sinal, se for o caso).
+   */
+  existingMatchId?: string
+  doubtfulReason?: 'manual' | 'sign-mismatch' | 'cross-format'
 }
 
 function daysBetween(a: string, b: string): number {
@@ -980,12 +1022,49 @@ function daysBetween(a: string, b: string): number {
   return Math.abs(Math.round(diff / 86_400_000))
 }
 
+/** Semelhança entre descrições normalizadas: 0..1 (Jaccard de palavras). */
+export function descriptionSimilarity(a: string, b: string): number {
+  const wordsA = new Set(normalizeDescription(a).split(' ').filter(Boolean))
+  const wordsB = new Set(normalizeDescription(b).split(' ').filter(Boolean))
+  if (wordsA.size === 0 || wordsB.size === 0) return 0
+  const intersection = [...wordsA].filter((w) => wordsB.has(w)).length
+  const union = new Set([...wordsA, ...wordsB]).size
+  return intersection / union
+}
+
+/**
+ * Descrições provavelmente do mesmo lançamento em formatos diferentes:
+ * iguais após normalizar, uma contida na outra, palavras muito parecidas
+ * ou mesmo prefixo de tipo ("DEBITO PIX", "CARTAO DEBITO", "CREDITO PIX")
+ * — o restante (contraparte) pode vir diferente entre CSV e OFX.
+ */
+export function descriptionsLikelySame(a: string, b: string): boolean {
+  const na = normalizeDescription(a)
+  const nb = normalizeDescription(b)
+  if (!na || !nb) return false
+  if (na === nb) return true
+  if (na.includes(nb) || nb.includes(na)) return true
+  if (descriptionSimilarity(a, b) >= 0.6) return true
+  const prefix = (text: string) => text.split(' ').slice(0, 2).join(' ')
+  const genericPrefixes = [
+    'DEBITO PIX',
+    'CREDITO PIX',
+    'CARTAO DEBITO',
+    'CARTAO CREDITO',
+  ]
+  return prefix(na) === prefix(nb) && genericPrefixes.includes(prefix(na))
+}
+
 /**
  * Classifica cada linha do extrato contra o que já existe na conta:
- * - duplicate: impressão digital já existe em quantidade suficiente;
- * - doubtful: há lançamento manual ou previsto (parcela/recorrência
- *   pendente) equivalente (mesma conta/valor/tipo, data próxima) — o
- *   usuário decide mesclar ou importar separado;
+ * - duplicate: identidade principal OU secundária (sem sinal/documento,
+ *   cruzando CSV × PDF × OFX do mesmo banco) já existe em quantidade
+ *   suficiente — contagem de ocorrências preserva idênticos legítimos;
+ * - doubtful: lançamento manual/previsto equivalente, já importado com
+ *   sinal trocado, ou já importado de outro formato com descrição um
+ *   pouco diferente (mesma conta/valor/tipo, data do extrato igual ou a
+ *   1 dia) — o usuário decide mesclar ou importar separado, nunca entra
+ *   duplicado em silêncio;
  * - new: entra na confirmação.
  */
 export function classifyLines(
@@ -994,46 +1073,100 @@ export function classifyLines(
   existing: Transaction[],
   options?: { manualMatchWindowDays?: number },
 ): ClassifiedLine[] {
-  // Conta corrente: manual equivalente fica a poucos dias do extrato.
-  // Cartão: a fatura só exporta depois de fechar, e a compra lançada à mão
-  // durante o mês pode estar com data bem diferente da do arquivo — janela
-  // maior só gera a pergunta "é o mesmo?", nunca mescla sozinho.
   const windowDays = options?.manualMatchWindowDays ?? 3
-  const existingCount = new Map<string, number>()
-  for (const tx of existing) {
-    // Transferência mesclada (pagamento de fatura) pode ter a conta de
-    // destino como a conta do extrato.
-    if (
-      (tx.accountId !== accountId && tx.destinationAccountId !== accountId) ||
-      !tx.fingerprint
-    )
-      continue
-    existingCount.set(tx.fingerprint, (existingCount.get(tx.fingerprint) ?? 0) + 1)
-  }
+  // Lançamentos já importados nesta conta (transferência mesclada de
+  // pagamento de fatura pode ter esta conta como destino).
+  const importedPool = existing.filter(
+    (tx) =>
+      (tx.accountId === accountId || tx.destinationAccountId === accountId) &&
+      tx.fingerprint,
+  )
+  const usedExisting = new Set<string>()
   const manualPool = existing.filter(
     (tx) =>
       tx.accountId === accountId &&
       !tx.fingerprint &&
       tx.type !== 'transfer' &&
-      // Manual ou previsto da Etapa 5 (parcela/recorrência): se o extrato
-      // traz o mesmo dinheiro, é duvidoso para mesclar sem duplicar.
       (tx.origin === 'manual' ||
         tx.origin === 'installment' ||
         tx.origin === 'recurring'),
   )
   const usedManual = new Set<string>()
-  const seenInFile = new Map<string, number>()
 
   return lines.map((line) => {
     const fingerprint = lineFingerprint(accountId, line)
-    const occurrence = (seenInFile.get(fingerprint) ?? 0) + 1
-    seenInFile.set(fingerprint, occurrence)
-    if (occurrence <= (existingCount.get(fingerprint) ?? 0)) {
+    const secondary = lineSecondaryFingerprint(accountId, line)
+    const available = importedPool.filter((tx) => !usedExisting.has(tx.id))
+
+    // 1) Identidade principal idêntica: já importado.
+    const primary = available.find((tx) => tx.fingerprint === fingerprint)
+    if (primary) {
+      usedExisting.add(primary.id)
       return { line, fingerprint, classification: 'duplicate' as const }
     }
-    // Pagamento de fatura: se o usuário já registrou como transferência
-    // manual (conta corrente -> cartão), é duvidoso para mesclar e não
-    // baixar a fatura duas vezes.
+    // 2) Identidade secundária (outro formato, documento/FITID diferente):
+    //    mesmo sinal = já importado; sinal trocado = duvidoso para
+    //    corrigir o existente na mescla, sem duplicar.
+    const secondaryMatches = available.filter(
+      (tx) =>
+        tx.accountId === accountId &&
+        transactionSecondaryFingerprint(tx) === secondary,
+    )
+    const sameType = secondaryMatches.find((tx) => tx.type === line.type)
+    if (sameType) {
+      usedExisting.add(sameType.id)
+      return { line, fingerprint, classification: 'duplicate' as const }
+    }
+    const oppositeType = secondaryMatches.find(
+      (tx) => tx.type !== 'transfer' && tx.type !== line.type,
+    )
+    if (oppositeType) {
+      usedExisting.add(oppositeType.id)
+      return {
+        line,
+        fingerprint,
+        classification: 'doubtful' as const,
+        existingMatchId: oppositeType.id,
+        doubtfulReason: 'sign-mismatch' as const,
+      }
+    }
+    // 3) Outro formato com descrição/data levemente diferentes: mesmo
+    //    valor e tipo, data do extrato igual ou a 1 dia e descrição
+    //    provavelmente do mesmo lançamento -> duvidoso para ele decidir.
+    const crossFormat = available
+      .filter(
+        (tx) =>
+          tx.accountId === accountId &&
+          tx.type === line.type &&
+          tx.amountCents === line.amountCents &&
+          daysBetween(tx.statementDate ?? tx.date, line.statementDate) <= 1 &&
+          descriptionsLikelySame(
+            tx.originalDescription ?? tx.description,
+            line.description,
+          ),
+      )
+      .sort(
+        (a, b) =>
+          descriptionSimilarity(
+            b.originalDescription ?? b.description,
+            line.description,
+          ) -
+          descriptionSimilarity(
+            a.originalDescription ?? a.description,
+            line.description,
+          ),
+      )[0]
+    if (crossFormat) {
+      usedExisting.add(crossFormat.id)
+      return {
+        line,
+        fingerprint,
+        classification: 'doubtful' as const,
+        existingMatchId: crossFormat.id,
+        doubtfulReason: 'cross-format' as const,
+      }
+    }
+    // Pagamento de fatura já registrado como transferência manual.
     const transferPool = line.cardPayment
       ? existing.filter(
           (tx) =>
@@ -1061,10 +1194,11 @@ export function classifyLines(
               daysBetween(tx.date, line.statementDate) <= windowDays),
         )
         .sort((a, b) => {
-          // Melhor candidato primeiro: descrição parecida, depois data perto.
           const score = (tx: Transaction) => {
             const words = new Set(
-              normalizeDescription(tx.description).split(' ').filter((w) => w.length > 2),
+              normalizeDescription(tx.description)
+                .split(' ')
+                .filter((w) => w.length > 2),
             )
             const lineWords = normalizeDescription(line.description).split(' ')
             return lineWords.filter((w) => words.has(w)).length
@@ -1081,10 +1215,121 @@ export function classifyLines(
         fingerprint,
         classification: 'doubtful' as const,
         manualMatchId: manual.id,
+        doubtfulReason: 'manual' as const,
       }
     }
     return { line, fingerprint, classification: 'new' as const }
   })
+}
+
+// ------------------------------------------------- limpeza de duplicados
+
+export interface DuplicateGroup {
+  /** Chave do grupo (conta|data do extrato|valor absoluto). */
+  key: string
+  date: string
+  amountCents: number
+  description: string
+  /** Lançamento que fica (categorizado/editado e sinal plausível). */
+  keeper: Transaction
+  /** Cópias excedentes candidatas à remoção (manual nunca pré-marcado). */
+  candidates: Transaction[]
+}
+
+/** Sinal plausível pela descrição ("DEBITO..." = saída, "CREDITO..." = entrada). */
+function signPlausible(tx: Transaction): boolean {
+  const normalized = normalizeDescription(
+    tx.originalDescription ?? tx.description,
+  )
+  if (/^(DEBITO|CARTAO DEBITO)\b/.test(normalized)) return tx.type === 'expense'
+  if (/^(CREDITO|CARTAO CREDITO)\b/.test(normalized)) {
+    // No cartão, compra é despesa; na conta, crédito é entrada. Sem saber
+    // o tipo da conta aqui, só o débito é inequívoco.
+    return true
+  }
+  return true
+}
+
+function keeperScore(tx: Transaction): number {
+  let score = 0
+  if (signPlausible(tx)) score += 8
+  if (tx.categoryId) score += 4
+  if (tx.updatedAt !== tx.createdAt) score += 2
+  if (!tx.needsReview) score += 1
+  if (tx.origin === 'manual') score += 1
+  return score
+}
+
+/**
+ * Detecta duplicados prováveis já gravados numa conta: mesma data do
+ * extrato, mesmo valor absoluto e descrição igual/parecida, vindos de
+ * importação (ou manual equivalente). Agrupa para a limpeza com prévia:
+ * um fica (o categorizado/editado, com sinal plausível) e os demais são
+ * candidatos à remoção. Idênticos legítimos também aparecem aqui — por
+ * isso nada é removido sem prévia e confirmação, e manual nunca vem
+ * pré-marcado na tela.
+ */
+export function findDuplicateGroups(
+  accountId: string,
+  transactions: Transaction[],
+): DuplicateGroup[] {
+  const pool = transactions.filter(
+    (tx) =>
+      tx.accountId === accountId &&
+      tx.type !== 'transfer' &&
+      (tx.origin === 'imported' || tx.origin === 'manual') &&
+      !tx.seriesId &&
+      !tx.recurrenceId,
+  )
+  const byKey = new Map<string, Transaction[]>()
+  for (const tx of pool) {
+    const key = [accountId, tx.statementDate ?? tx.date, tx.amountCents].join(
+      '|',
+    )
+    const group = byKey.get(key) ?? []
+    group.push(tx)
+    byKey.set(key, group)
+  }
+  const groups: DuplicateGroup[] = []
+  for (const [key, txs] of byKey) {
+    if (txs.length < 2) continue
+    // Dentro de mesma data/valor, separa por descrição provavelmente igual.
+    const clusters: Transaction[][] = []
+    for (const tx of txs) {
+      const cluster = clusters.find((items) =>
+        items.some((item) =>
+          descriptionsLikelySame(
+            item.originalDescription ?? item.description,
+            tx.originalDescription ?? tx.description,
+          ),
+        ),
+      )
+      if (cluster) cluster.push(tx)
+      else clusters.push([tx])
+    }
+    for (const cluster of clusters) {
+      if (cluster.length < 2) continue
+      // Só é duplicado provável se ao menos um veio de importação.
+      if (!cluster.some((tx) => tx.origin === 'imported')) continue
+      const sorted = [...cluster].sort(
+        (a, b) =>
+          keeperScore(b) - keeperScore(a) ||
+          a.createdAt.localeCompare(b.createdAt),
+      )
+      const [keeper, ...candidates] = sorted
+      groups.push({
+        key: `${key}|${normalizeDescription(keeper.originalDescription ?? keeper.description)}`,
+        date: keeper.statementDate ?? keeper.date,
+        amountCents: keeper.amountCents,
+        description: keeper.originalDescription ?? keeper.description,
+        keeper,
+        candidates,
+      })
+    }
+  }
+  return groups.sort(
+    (a, b) => b.date.localeCompare(a.date) || b.amountCents - a.amountCents,
+  )
 }
 
 // --------------------------------------------------------- categorização

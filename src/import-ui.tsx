@@ -20,6 +20,7 @@ import type { CategoryRule, ImportRecord } from './domain/import-record'
 import {
   buildPreview,
   categorizeReviewItem,
+  cleanDuplicates,
   confirmImport,
   deleteCategoryRule,
   flipPreviewSigns,
@@ -27,7 +28,9 @@ import {
   listImports,
   listReviewQueue,
   parseStatementFile,
+  previewDuplicateCleanup,
   undoImport,
+  type DuplicateCleanupPreview,
   type ImportPreview,
   type ImportResult,
   type PreviewLine,
@@ -108,6 +111,9 @@ export function ImportScreen({
   const [reviewQueue, setReviewQueue] = useState<Transaction[]>([])
   const [rules, setRules] = useState<CategoryRule[]>([])
   const [undoConfirmId, setUndoConfirmId] = useState<string | null>(null)
+  const [cleanup, setCleanup] = useState<DuplicateCleanupPreview | null>(null)
+  const [cleanupSelected, setCleanupSelected] = useState<Set<string>>(new Set())
+  const [cleanupConfirm, setCleanupConfirm] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
   const selectedAccount = accounts.find((account) => account.id === accountId)
@@ -240,6 +246,62 @@ export function ImportScreen({
     }
   }
 
+  async function handleScanDuplicates() {
+    if (!accountId) return
+    setBusy(true)
+    setError(null)
+    try {
+      const found = await previewDuplicateCleanup(profile.id, accountId)
+      setCleanup(found)
+      // Importados excedentes pré-marcados; manual nunca vem pré-marcado.
+      setCleanupSelected(
+        new Set(
+          found.groups.flatMap((group) =>
+            group.candidates
+              .filter((candidate) => !candidate.manual)
+              .map((candidate) => candidate.transaction.id),
+          ),
+        ),
+      )
+      setCleanupConfirm(false)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível verificar duplicados.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleCleanDuplicates() {
+    if (!cleanup || cleanupSelected.size === 0) return
+    if (!cleanupConfirm) {
+      setCleanupConfirm(true)
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await cleanDuplicates(profile.id, accountId, [
+        ...cleanupSelected,
+      ])
+      setCleanup(null)
+      setCleanupSelected(new Set())
+      setCleanupConfirm(false)
+      setNotice(
+        `Limpeza concluída: ${result.removed} duplicado(s) removido(s). Saldo da conta: ${formatBRL(result.balanceBeforeCents)} → ${formatBRL(result.balanceAfterCents)}.`,
+      )
+      await onChanged()
+      await refreshSideData()
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Não foi possível limpar duplicados.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const selectedNew = preview
     ? preview.lines.filter(
         (l) => l.classification === 'new' && l.selected,
@@ -290,6 +352,9 @@ export function ImportScreen({
                 onChange={(event) => {
                   setAccountId(event.target.value)
                   setPreview(null)
+                  setCleanup(null)
+                  setCleanupSelected(new Set())
+                  setCleanupConfirm(false)
                 }}
               >
                 {accounts.map((account) => (
@@ -501,6 +566,145 @@ export function ImportScreen({
         </section>
       )}
 
+      <section className="gc-card p-5">
+        <h3 className="flex items-center gap-2 font-bold">
+          <Trash2 aria-hidden size={18} className="text-[#f59e0b]" />
+          Limpar duplicados
+          {selectedAccount
+            ? ` — ${accountDisplayName(selectedAccount)}`
+            : ''}
+        </h3>
+        <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
+          Importou o mesmo período em formatos diferentes (ex.: CSV e depois
+          OFX da Ailos) e os lançamentos entraram duas vezes? Verifique aqui:
+          o app mostra os duplicados prováveis desta conta, quem fica (o
+          categorizado/editado) e o efeito no saldo antes de remover qualquer
+          coisa. Lançamento manual nunca vem marcado — só sai se você marcar
+          um a um. Se dois lançamentos iguais forem reais (ex.: dois Pix
+          iguais no dia), desmarque a cópia antes de confirmar.
+        </p>
+        <button
+          type="button"
+          disabled={busy || !accountId}
+          onClick={() => void handleScanDuplicates()}
+          className="mt-3 w-full rounded-2xl border px-4 py-3 font-semibold disabled:opacity-60"
+          style={{ borderColor: 'var(--gc-border)' }}
+        >
+          Verificar duplicados nesta conta
+        </button>
+        {cleanup && cleanup.groups.length === 0 && (
+          <p className="mt-3 text-sm font-medium text-[#65a30d] dark:text-[#a3e635]">
+            Nenhum duplicado provável encontrado nesta conta. ✅
+          </p>
+        )}
+        {cleanup && cleanup.groups.length > 0 && (
+          <div className="mt-3 space-y-3">
+            <p className="text-sm">
+              {cleanup.groups.length} grupo(s) de duplicados prováveis.
+              Saldo atual da conta:{' '}
+              <strong>{formatBRL(cleanup.balanceBeforeCents)}</strong>
+              {cleanupSelected.size > 0 && (
+                <>
+                  {' '}
+                  → após remover {cleanupSelected.size} marcado(s):{' '}
+                  <strong>
+                    {formatBRL(
+                      cleanup.balanceBeforeCents +
+                        cleanup.groups
+                          .flatMap((group) => group.candidates)
+                          .filter((candidate) =>
+                            cleanupSelected.has(candidate.transaction.id),
+                          )
+                          .reduce(
+                            (sum, candidate) =>
+                              sum + candidate.balanceEffectCents,
+                            0,
+                          ),
+                    )}
+                  </strong>
+                </>
+              )}
+              .
+            </p>
+            {cleanup.groups.map((group) => (
+              <div
+                key={group.key}
+                className="rounded-2xl border p-3 text-sm"
+                style={{ borderColor: 'var(--gc-border)' }}
+              >
+                <p className="font-semibold break-words">{group.description}</p>
+                <p style={{ color: 'var(--gc-muted)' }}>
+                  {formatDateBR(group.date)} · {formatBRL(group.amountCents)}
+                </p>
+                <p className="mt-2">
+                  <span className="font-semibold text-[#65a30d] dark:text-[#a3e635]">
+                    Fica:
+                  </span>{' '}
+                  {signedBRL(
+                    group.keeper.type === 'income' ? 'income' : 'expense',
+                    group.keeper.amountCents,
+                  )}{' '}
+                  · {formatDateBR(group.keeper.date)}
+                  {group.keeper.categoryId
+                    ? ` · categoria ${data.categories.find((c) => c.id === group.keeper.categoryId)?.name ?? ''}`
+                    : ' · a revisar'}
+                  {group.keeper.origin === 'manual' ? ' · manual' : ' · importado'}
+                </p>
+                <ul className="mt-1 space-y-1">
+                  {group.candidates.map((candidate) => (
+                    <li key={candidate.transaction.id}>
+                      <label className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-5 w-5 shrink-0"
+                          checked={cleanupSelected.has(candidate.transaction.id)}
+                          aria-label={`Remover cópia de ${group.description}`}
+                          onChange={(event) => {
+                            setCleanupConfirm(false)
+                            setCleanupSelected((current) => {
+                              const next = new Set(current)
+                              if (event.target.checked)
+                                next.add(candidate.transaction.id)
+                              else next.delete(candidate.transaction.id)
+                              return next
+                            })
+                          }}
+                        />
+                        <span>
+                          Remover cópia:{' '}
+                          {signedBRL(
+                            candidate.transaction.type === 'income'
+                              ? 'income'
+                              : 'expense',
+                            candidate.transaction.amountCents,
+                          )}{' '}
+                          · {formatDateBR(candidate.transaction.date)}
+                          {candidate.transaction.categoryId
+                            ? ` · categoria ${data.categories.find((c) => c.id === candidate.transaction.categoryId)?.name ?? ''} (aproveitada no que fica, se ele não tiver)`
+                            : ' · a revisar'}
+                          {candidate.manual &&
+                            ' · lançamento manual — só remova se tiver certeza'}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <button
+              type="button"
+              disabled={busy || cleanupSelected.size === 0}
+              onClick={() => void handleCleanDuplicates()}
+              className="w-full rounded-2xl bg-[#f59e0b] px-4 py-3 font-bold text-[#0b1020] disabled:opacity-60"
+            >
+              {cleanupConfirm
+                ? `Confirmar: remover ${cleanupSelected.size} duplicado(s)?`
+                : `Remover ${cleanupSelected.size} duplicado(s) marcado(s)`}
+            </button>
+          </div>
+        )}
+      </section>
+
       <ReviewQueue
         profile={profile}
         accountName={selectedAccount ? accountDisplayName(selectedAccount) : undefined}
@@ -553,11 +757,12 @@ export function ImportScreen({
           </h3>
           <p className="mt-1 text-sm" style={{ color: 'var(--gc-muted)' }}>
             Importou um extrato com os sinais trocados (débito aparecendo
-            como entrada)? Toque em “Desfazer esta importação” aqui embaixo
-            para remover exatamente os lançamentos que ela criou e importe
-            o mesmo arquivo de novo — a leitura corrigida entra certa, sem
-            duplicar. Só as categorizações feitas nesses lançamentos
-            precisam ser refeitas.
+            como entrada)? Antes de reimportar, toque em “Desfazer esta
+            importação” aqui embaixo para remover exatamente os lançamentos
+            que ela criou — só depois importe o mesmo arquivo de novo. E se
+            o mesmo período já entrou em outro formato (CSV/PDF e depois
+            OFX, por exemplo) e duplicou, use “Limpar duplicados” acima:
+            ele mostra a prévia e o efeito no saldo antes de remover.
           </p>
           <ul className="mt-3 space-y-3 text-sm">
             {history.map((record) => (
@@ -687,12 +892,20 @@ function PreviewGroup({
               {filter === 'doubtful' && (
                 <div className="mt-2 space-y-1 text-sm">
                   <p style={{ color: 'var(--gc-muted)' }}>
-                    Parece o mesmo lançamento que você já registrou
-                    manualmente. O que fazer?
+                    {item.doubtfulReason === 'sign-mismatch'
+                      ? 'Este lançamento já existe no app, mas com o sinal trocado (de uma importação antiga). Mesclar corrige o sinal do que já existe, sem duplicar.'
+                      : item.doubtfulReason === 'cross-format'
+                        ? 'Parece o mesmo lançamento já importado em outro formato (ex.: CSV e OFX do mesmo banco). O que fazer?'
+                        : 'Parece o mesmo lançamento que você já registrou manualmente. O que fazer?'}
                   </p>
                   {(
                     [
-                      ['merge', 'É o mesmo: mesclar (não duplica)'],
+                      [
+                        'merge',
+                        item.doubtfulReason === 'sign-mismatch'
+                          ? 'É o mesmo: corrigir o sinal (não duplica)'
+                          : 'É o mesmo: mesclar (não duplica)',
+                      ],
                       ['import', 'São diferentes: importar separado'],
                       ['skip', 'Ignorar esta linha'],
                     ] as const

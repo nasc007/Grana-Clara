@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   classifyLines,
+  findDuplicateGroups,
   isGenericPix,
   lineFingerprint,
   parseAilosCsv,
@@ -131,6 +132,92 @@ describe('deduplicação por ocorrência', () => {
     const result = classifyLines('acc1', [pixLine], [manual])
     expect(result[0].classification).toBe('doubtful')
     expect(result[0].manualMatchId).toBe(manual.id)
+  })
+
+  it('mesmo lançamento em outro formato (documento/FITID diferente) é duplicado', () => {
+    // CSV gravou com documento; OFX do mesmo lançamento vem sem documento.
+    const fromCsv = tx({
+      origin: 'imported',
+      fingerprint: lineFingerprint('acc1', { ...pixLine, documentId: '111222' }),
+      documentId: '111222',
+      description: pixLine.description,
+      originalDescription: pixLine.description,
+      statementDate: pixLine.statementDate,
+    })
+    const fromOfx = classifyLines('acc1', [pixLine], [fromCsv])
+    expect(fromOfx[0].classification).toBe('duplicate')
+  })
+
+  it('outro formato com descrição um pouco diferente vira duvidoso', () => {
+    const fromCsv = tx({
+      origin: 'imported',
+      fingerprint: 'outra-identidade',
+      description: 'CARTAO DEBITO - SUPERMERCADO EXEMPLO',
+      originalDescription: 'CARTAO DEBITO - SUPERMERCADO EXEMPLO',
+      statementDate: '2026-12-02',
+      amountCents: 15_000,
+    })
+    const line: ParsedLine = {
+      date: '2026-12-02',
+      statementDate: '2026-12-02',
+      type: 'expense',
+      amountCents: 15_000,
+      description: 'CARTAO DEBITO - SUPERMERCADO EXEMPLO LTDA',
+    }
+    const result = classifyLines('acc1', [line], [fromCsv])
+    expect(result[0].classification).toBe('doubtful')
+    expect(result[0].doubtfulReason).toBe('cross-format')
+    expect(result[0].existingMatchId).toBe(fromCsv.id)
+  })
+
+  it('já importado com sinal trocado vira duvidoso para corrigir, sem duplicar', () => {
+    const inverted = tx({
+      origin: 'imported',
+      type: 'income',
+      fingerprint: lineFingerprint('acc1', { ...pixLine, type: 'income' }),
+      description: pixLine.description,
+      originalDescription: pixLine.description,
+      statementDate: pixLine.statementDate,
+    })
+    const result = classifyLines('acc1', [pixLine], [inverted])
+    expect(result[0].classification).toBe('doubtful')
+    expect(result[0].doubtfulReason).toBe('sign-mismatch')
+    expect(result[0].existingMatchId).toBe(inverted.id)
+  })
+
+  it('dois idênticos legítimos: um já importado em outro formato, o outro é novo', () => {
+    const existing = tx({
+      origin: 'imported',
+      fingerprint: lineFingerprint('acc1', { ...pixLine, documentId: '999' }),
+      description: pixLine.description,
+      originalDescription: pixLine.description,
+      statementDate: pixLine.statementDate,
+    })
+    const result = classifyLines('acc1', [pixLine, pixLine], [existing])
+    expect(result.map((l) => l.classification)).toEqual(['duplicate', 'new'])
+  })
+
+  it('limpeza: grupo duplicado mantém o categorizado e lista a cópia', () => {
+    const categorized = tx({
+      origin: 'imported',
+      fingerprint: 'csv',
+      categoryId: 'mercado',
+      description: pixLine.description,
+      originalDescription: pixLine.description,
+      statementDate: pixLine.statementDate,
+    })
+    const copy = tx({
+      origin: 'imported',
+      fingerprint: 'ofx',
+      description: pixLine.description,
+      originalDescription: pixLine.description,
+      statementDate: pixLine.statementDate,
+      needsReview: true,
+    })
+    const groups = findDuplicateGroups('acc1', [copy, categorized])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].keeper.id).toBe(categorized.id)
+    expect(groups[0].candidates.map((c) => c.id)).toEqual([copy.id])
   })
 
   it('impressão digital é estável entre CSV e PDF do mesmo lançamento', () => {

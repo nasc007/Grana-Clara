@@ -65,7 +65,14 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
 - ✅ Deduplicação por impressão digital + contagem de ocorrências: importar
   o extrato do mês inteiro toda semana nunca duplica valores; transações
   idênticas legítimas entram uma vez cada; edições do usuário em lançamento
-  importado nunca são sobrescritas
+  importado nunca são sobrescritas. A deduplicação cruza formatos do mesmo
+  banco (CSV/PDF × OFX, onde documento/FITID e até a descrição variam):
+  mesmo lançamento em outro formato cai como já importado ou duvidoso para
+  decidir, nunca entra duplicado em silêncio; já importado com sinal
+  trocado vira duvidoso e a mescla corrige o sinal. Se duplicados já
+  entraram, "Limpar duplicados" na tela de importação mostra prévia por
+  conta (quem fica, cópias marcadas, efeito no saldo) e só remove com
+  confirmação — manual nunca vem pré-marcado
 - ✅ Categorização automática por regras genéricas e regras aprendidas
   (trecho da descrição → categoria); Pix genérico sem contraparte cai na
   fila "a revisar" para categorizar, com aprendizado opcional
