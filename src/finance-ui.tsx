@@ -1459,12 +1459,15 @@ export function TransactionRow({
   data,
   onTap,
   onMarkPaid,
+  hideAmount = false,
 }: {
   tx: Transaction
   data: FinanceData
   onTap: () => void
   /** Marca pendente como pago em um toque, sem abrir a edição. */
   onMarkPaid?: (tx: Transaction) => void
+  /** Olho da tela inicial: mascara o valor da linha. */
+  hideAmount?: boolean
 }) {
   const account = data.accounts.find((item) => item.id === tx.accountId)
   const destination = data.accounts.find(
@@ -1516,8 +1519,9 @@ export function TransactionRow({
                   : ''
             }`}
           >
-            {tx.type === 'expense' ? '−' : tx.type === 'income' ? '+' : ''}
-            {formatBRL(tx.amountCents)}
+            {hideAmount
+              ? 'R$ ••••'
+              : `${tx.type === 'expense' ? '−' : tx.type === 'income' ? '+' : ''}${formatBRL(tx.amountCents)}`}
           </span>
           {tx.status === 'pending' && (
             <span className="text-[11px] font-bold text-[#d97706] dark:text-[#fbbf24]">

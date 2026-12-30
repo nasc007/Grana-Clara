@@ -102,9 +102,11 @@ function MonthNav({
 function CategoryBars({
   items,
   emptyText,
+  format = formatBRL,
 }: {
   items: CategoryTotal[]
   emptyText: string
+  format?: (cents: number) => string
 }) {
   if (items.length === 0) {
     return (
@@ -126,14 +128,14 @@ function CategoryBars({
               {item.percent.toFixed(0)}%
             </span>
             <span className="font-black whitespace-nowrap">
-              {formatBRL(item.totalCents)}
+              {format(item.totalCents)}
             </span>
           </div>
           <div
             className="mt-1 h-3 overflow-hidden rounded-full"
             style={{ background: 'var(--gc-surface-2)' }}
             role="img"
-            aria-label={`${item.name}: ${formatBRL(item.totalCents)}, ${item.percent.toFixed(0)} por cento`}
+            aria-label={`${item.name}: ${format(item.totalCents)}, ${item.percent.toFixed(0)} por cento`}
           >
             <div
               className="h-full rounded-full"
@@ -154,11 +156,13 @@ function DeltaText({
   deltaCents,
   percent,
   goodWhenUp,
+  hideValues = false,
 }: {
   label: string
   deltaCents: number
   percent: number | null
   goodWhenUp: boolean
+  hideValues?: boolean
 }) {
   const Icon = deltaCents > 0 ? ArrowUpRight : deltaCents < 0 ? ArrowDownRight : Minus
   const good = deltaCents === 0 ? null : deltaCents > 0 === goodWhenUp
@@ -179,7 +183,9 @@ function DeltaText({
         {label}{' '}
         {deltaCents === 0
           ? 'igual ao mês anterior'
-          : `${deltaCents > 0 ? '+' : '−'}${formatBRL(Math.abs(deltaCents))}${
+          : hideValues
+            ? 'R$ •••• vs. mês anterior'
+            : `${deltaCents > 0 ? '+' : '−'}${formatBRL(Math.abs(deltaCents))}${
               percent !== null
                 ? ` (${percent > 0 ? '+' : ''}${percent.toFixed(0)}%)`
                 : ''
@@ -228,9 +234,11 @@ function ReconciliationRow({
 function CumulativeChart({
   data,
   month,
+  format = formatBRL,
 }: {
   data: FinanceData
   month: FinancialMonth
+  format?: (cents: number) => string
 }) {
   const points = useMemo(
     () => cumulativeByDay(data.transactions, month),
@@ -268,7 +276,7 @@ function CumulativeChart({
         viewBox={`0 0 ${width} ${height}`}
         className="w-full"
         role="img"
-        aria-label={`Evolução acumulada do mês: entradas ${formatBRL(last.incomeCents)}, saídas ${formatBRL(last.expenseCents)}`}
+        aria-label={`Evolução acumulada do mês: entradas ${format(last.incomeCents)}, saídas ${format(last.expenseCents)}`}
       >
         {[0.25, 0.5, 0.75, 1].map((fraction) => (
           <line
@@ -303,17 +311,17 @@ function CumulativeChart({
         style={{ color: 'var(--gc-muted)' }}
       >
         <span>{formatDateBR(month.start).slice(0, 5)}</span>
-        <span>máx. {formatBRL(max)}</span>
+        <span>máx. {format(max)}</span>
         <span>{formatDateBR(last.date).slice(0, 5)}</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
         <span className="flex items-center gap-1.5">
           <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-[#a3e635]" />
-          Entradas {formatBRL(last.incomeCents)}
+          Entradas {format(last.incomeCents)}
         </span>
         <span className="flex items-center gap-1.5">
           <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-[#fb7185]" />
-          Saídas {formatBRL(last.expenseCents)}
+          Saídas {format(last.expenseCents)}
         </span>
       </div>
     </div>
@@ -596,12 +604,14 @@ export function Dashboard({
             deltaCents={comparison.incomeDeltaCents}
             percent={comparison.incomePercent}
             goodWhenUp
+            hideValues={hideValues}
           />
           <DeltaText
             label="Saídas"
             deltaCents={comparison.expenseDeltaCents}
             percent={comparison.expensePercent}
             goodWhenUp={false}
+            hideValues={hideValues}
           />
         </div>
         {(monthPending.pendingIncomeCents > 0 ||
@@ -725,6 +735,7 @@ export function Dashboard({
                     key={tx.id}
                     tx={tx}
                     data={data}
+                    hideAmount={hideValues}
                     onTap={() => onEditTransaction(tx)}
                   />
                 ))}
@@ -822,6 +833,7 @@ export function Dashboard({
               Despesas pagas de {month.label}, por categoria.
             </p>
             <CategoryBars
+              format={money}
               items={expenseCategories.slice(0, 6)}
               emptyText="Nenhuma despesa paga neste mês ainda. Lance pelo botão + e veja aqui para onde o dinheiro foi."
             />
@@ -841,7 +853,7 @@ export function Dashboard({
             <p className="mb-2 text-xs" style={{ color: 'var(--gc-muted)' }}>
               Entradas e saídas acumuladas dia a dia (só pagos).
             </p>
-            <CumulativeChart data={data} month={month} />
+            <CumulativeChart data={data} month={month} format={money} />
           </section>
 
           {pending.length > 0 && (
@@ -855,8 +867,8 @@ export function Dashboard({
                 Pendentes a vencer
               </h3>
               <p className="mt-1 text-xs" style={{ color: 'var(--gc-muted)' }}>
-                {formatBRL(pendingTotals.pendingExpenseCents)} a pagar ·{' '}
-                {formatBRL(pendingTotals.pendingIncomeCents)} a receber — fora
+                {money(pendingTotals.pendingExpenseCents)} a pagar ·{' '}
+                {money(pendingTotals.pendingIncomeCents)} a receber — fora
                 do saldo até você marcar como pago.
               </p>
               <ul
@@ -898,8 +910,9 @@ export function Dashboard({
                             : 'text-[#e11d48] dark:text-[#fb7185]'
                         }`}
                       >
-                        {tx.type === 'income' ? '+' : '−'}
-                        {formatBRL(tx.amountCents)}
+                        {hideValues
+                          ? 'R$ ••••'
+                          : `${tx.type === 'income' ? '+' : '−'}${formatBRL(tx.amountCents)}`}
                       </span>
                     </button>
                     {onChanged && (
@@ -964,7 +977,7 @@ export function Dashboard({
                           {goal.name}
                         </p>
                         <p className="text-sm whitespace-nowrap tabular-nums" style={{ color: 'var(--gc-muted)' }}>
-                          {formatBRL(progress.savedCents)} / {formatBRL(goal.targetCents)} · {progress.percent}%
+                          {money(progress.savedCents)} / {money(goal.targetCents)} · {progress.percent}%
                         </p>
                       </div>
                       <div
@@ -1026,7 +1039,7 @@ export function Dashboard({
                             : ''
                       }`}
                     >
-                      {formatBRL(balance)}
+                      {money(balance)}
                     </p>
                   </li>
                 )
@@ -1061,6 +1074,7 @@ export function Dashboard({
                 key={tx.id}
                 tx={tx}
                 data={data}
+                hideAmount={hideValues}
                 onTap={() => onEditTransaction(tx)}
               />
             ))}
