@@ -64,6 +64,7 @@ import {
 import { setTransactionStatus } from './application/planning'
 import { goalProgress } from './domain/planning'
 import { MoneyTotals } from './money-ui'
+import { OptionPicker } from './picker-ui'
 
 // ------------------------------------------------------------------ peças
 
@@ -1302,43 +1303,24 @@ export function ReportsScreen({
           <span className="mb-1 block text-sm font-bold">
             O que você quer ver?
           </span>
-          <select
-            className="gc-input"
-            aria-label="Recorte do relatório"
+          <OptionPicker
+            label="Recorte do relatório"
+            title="O que você quer ver?"
             value={reportFilterToValue(filter)}
-            onChange={(event) =>
-              changeFilter(
-                reportFilterFromValue(
-                  event.target.value,
-                  data.categories,
-                  data.accounts,
-                ),
-              )
-            }
-          >
-            <option value="all">Todos (visão geral)</option>
-            <option value="card">Gastos com cartão</option>
-            <option value="expense">Só saídas</option>
-            <option value="income">Só entradas</option>
-            <option value="pix">Pix e transferências</option>
-            <option value="pending">Pendentes</option>
-            <optgroup label="Por categoria">
-              {data.categories
-                .filter((category) => !category.archived)
-                .map((category) => (
-                  <option key={category.id} value={`category:${category.id}`}>
-                    {category.name}
-                  </option>
-                ))}
-            </optgroup>
-            <optgroup label="Por conta">
-              {data.accounts.map((account) => (
-                <option key={account.id} value={`account:${account.id}`}>
-                  {accountDisplayName(account)}
-                </option>
-              ))}
-            </optgroup>
-          </select>
+            onChange={(value) => changeFilter(reportFilterFromValue(value, data.categories, data.accounts))}
+            groups={[
+              { options: [
+                { value: 'all', label: 'Todos (visão geral)' },
+                { value: 'card', label: 'Gastos com cartão' },
+                { value: 'expense', label: 'Só saídas' },
+                { value: 'income', label: 'Só entradas' },
+                { value: 'pix', label: 'Pix e transferências' },
+                { value: 'pending', label: 'Pendentes' },
+              ] },
+              { label: 'Por categoria', options: data.categories.filter((category) => !category.archived).map((category) => ({ value: `category:${category.id}`, label: category.name, secondary: category.kind === 'income' ? 'Entrada' : 'Saída', color: category.color })) },
+              { label: 'Por conta', options: data.accounts.map((account) => ({ value: `account:${account.id}`, label: accountDisplayName(account), color: account.color })) },
+            ]}
+          />
         </label>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-[#8b5cf6]/15 px-3 py-1 text-xs font-black text-[#8b5cf6]">

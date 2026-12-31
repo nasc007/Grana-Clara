@@ -20,7 +20,7 @@ fatura), cor e ícone; saldo atual calculado dos lançamentos pagos
   todos os campos de valor têm máscara monetária ao digitar (digitar 123456
   mostra 1.234,56, como em app de banco)
 - ✅ Editar e excluir lançamento (com confirmação); categorias prontas +
-  criar/editar/arquivar categoria
+  criar/editar/arquivar categoria; escolha de categoria em seletor próprio (bottom sheet) com "Nova categoria" ali mesmo, sem sair da tela
 - ✅ Lista do mês financeiro (respeita o dia de início do perfil), agrupada
   por dia, com busca e filtros por tipo, conta e categoria e totais de
   entradas/saídas/resultado do período visível

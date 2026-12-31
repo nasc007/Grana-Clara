@@ -40,6 +40,7 @@ import {
 } from './domain/finance'
 import { formatBRL, type Category, type Profile } from './domain/profile'
 import { MoneyInput, MoneyTotals } from './money-ui'
+import { CategoryPicker, OptionPicker } from './picker-ui'
 import {
   createAccount,
   createCategory,
@@ -351,33 +352,16 @@ export function AccountFormSheet({
           />
         </Field>
         <Field label="Tipo">
-          <select
-            className="gc-input"
+          <OptionPicker
+            label="Tipo da conta"
             value={type}
-            onChange={(event) => {
-              const next = event.target.value as AccountType
+            groups={[{ options: (Object.keys(ACCOUNT_TYPE_LABELS) as AccountType[]).map((option) => ({ value: option, label: ACCOUNT_TYPE_LABELS[option] })) }]}
+            onChange={(value) => {
+              const next = value as AccountType
               setType(next)
-              setIcon(
-                next === 'credit_card'
-                  ? 'credit-card'
-                  : next === 'savings'
-                    ? 'piggy-bank'
-                    : next === 'cash'
-                      ? 'wallet'
-                      : next === 'investment'
-                        ? 'trending-up'
-                        : 'landmark',
-              )
+              setIcon(next === 'credit_card' ? 'credit-card' : next === 'savings' ? 'piggy-bank' : next === 'cash' ? 'wallet' : next === 'investment' ? 'trending-up' : 'landmark')
             }}
-          >
-            {(Object.keys(ACCOUNT_TYPE_LABELS) as AccountType[]).map(
-              (option) => (
-                <option key={option} value={option}>
-                  {ACCOUNT_TYPE_LABELS[option]}
-                </option>
-              ),
-            )}
-          </select>
+          />
         </Field>
         <Field label="Instituição (opcional)">
           <input
@@ -871,8 +855,6 @@ export function TransactionFormSheet({
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const [creatingCategory, setCreatingCategory] = useState(false)
-  const [newCategoryName, setNewCategoryName] = useState('')
   // Etapa 5: parcelar / repetir (só lançamento novo, receita ou despesa)
   const [plan, setPlan] = useState<'none' | 'installments' | 'recurring'>(
     'none',
@@ -887,11 +869,6 @@ export function TransactionFormSheet({
   const isSeries = Boolean(initial?.seriesId || initial?.recurrenceId)
   const [scope, setScope] = useState<SeriesScope>('one')
 
-  const categories = data.categories.filter(
-    (category) =>
-      !category.archived &&
-      category.kind === (type === 'income' ? 'income' : 'expense'),
-  )
 
   async function submit() {
     const amountCents = parseMoneyToCents(amount)
@@ -975,21 +952,6 @@ export function TransactionFormSheet({
     }
   }
 
-  async function addCategory() {
-    try {
-      const created = await createCategory(profile.id, {
-        name: newCategoryName,
-        kind: type === 'income' ? 'income' : 'expense',
-        color: ACCOUNT_COLORS[1],
-      })
-      await onSaved()
-      setCategoryId(created.id)
-      setCreatingCategory(false)
-      setNewCategoryName('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível criar.')
-    }
-  }
 
   return (
     <Sheet
@@ -1133,18 +1095,7 @@ export function TransactionFormSheet({
 
         <div className="grid grid-cols-2 gap-3">
           <Field label={type === 'transfer' ? 'De (origem)' : 'Conta'}>
-            <select
-              className="gc-input"
-              value={accountId}
-              onChange={(event) => setAccountId(event.target.value)}
-            >
-              <option value="">Escolha…</option>
-              {activeAccounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {accountDisplayName(account)}
-                </option>
-              ))}
-            </select>
+            <OptionPicker label="Conta" value={accountId} onChange={setAccountId} groups={[{ options: [{ value: '', label: 'Escolha…' }, ...activeAccounts.map((account) => ({ value: account.id, label: accountDisplayName(account), color: account.color }))] }]} />
           </Field>
           <Field label="Data">
             <input
@@ -1161,73 +1112,18 @@ export function TransactionFormSheet({
             label="Para (destino)"
             hint="Transferência não é receita nem despesa: só move o dinheiro entre suas contas."
           >
-            <select
-              className="gc-input"
-              value={destinationId}
-              onChange={(event) => setDestinationId(event.target.value)}
-            >
-              <option value="">Escolha…</option>
-              {activeAccounts
-                .filter((account) => account.id !== accountId)
-                .map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {accountDisplayName(account)}
-                  </option>
-                ))}
-            </select>
+            <OptionPicker label="Conta de destino" value={destinationId} onChange={setDestinationId} groups={[{ options: [{ value: '', label: 'Escolha…' }, ...activeAccounts.filter((account) => account.id !== accountId).map((account) => ({ value: account.id, label: accountDisplayName(account), color: account.color }))] }]} />
           </Field>
         ) : (
           <Field label="Categoria">
-            <div className="flex flex-wrap gap-2">
-              {categories.map((category) => (
-                <button
-                  key={category.id}
-                  type="button"
-                  aria-pressed={categoryId === category.id}
-                  onClick={() => setCategoryId(category.id)}
-                  className="rounded-full border px-3 py-2 text-[13px] font-semibold"
-                  style={{
-                    borderColor:
-                      categoryId === category.id
-                        ? category.color
-                        : 'var(--gc-border)',
-                    background:
-                      categoryId === category.id
-                        ? `${category.color}40`
-                        : 'transparent',
-                  }}
-                >
-                  {category.name}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setCreatingCategory((value) => !value)}
-                className="flex items-center gap-1 rounded-full border border-dashed px-3 py-2 text-[13px] font-semibold"
-                style={{ borderColor: 'var(--gc-border)' }}
-              >
-                <Plus aria-hidden size={14} /> Nova
-              </button>
-            </div>
-            {creatingCategory && (
-              <span className="mt-2 flex gap-2">
-                <input
-                  className="gc-input flex-1"
-                  value={newCategoryName}
-                  onChange={(event) => setNewCategoryName(event.target.value)}
-                  placeholder="Nome da categoria"
-                  maxLength={40}
-                  autoComplete="off"
-                />
-                <button
-                  type="button"
-                  onClick={() => void addCategory()}
-                  className="rounded-2xl bg-[#8b5cf6] px-4 font-bold text-white"
-                >
-                  Criar
-                </button>
-              </span>
-            )}
+            <CategoryPicker
+              profileId={profile.id}
+              categories={data.categories}
+              kind={type === 'income' ? 'income' : 'expense'}
+              value={categoryId}
+              onChange={setCategoryId}
+              onCreated={onSaved}
+            />
           </Field>
         )}
 
@@ -1341,19 +1237,7 @@ export function TransactionFormSheet({
                     <span className="mb-1 block text-sm font-medium">
                       O valor acima é
                     </span>
-                    <select
-                      className="gc-input"
-                      value={amountMode}
-                      onChange={(event) =>
-                        setAmountMode(
-                          event.target.value as 'total' | 'perInstallment',
-                        )
-                      }
-                      aria-label="Valor total ou por parcela"
-                    >
-                      <option value="total">o total</option>
-                      <option value="perInstallment">cada parcela</option>
-                    </select>
+                    <OptionPicker label="Valor total ou por parcela" value={amountMode} onChange={(value) => setAmountMode(value as 'total' | 'perInstallment')} groups={[{ options: [{ value: 'total', label: 'o total' }, { value: 'perInstallment', label: 'cada parcela' }] }]} />
                   </label>
                 </span>
                 <span
@@ -1382,22 +1266,7 @@ export function TransactionFormSheet({
                     <span className="mb-1 block text-sm font-medium">
                       Repete
                     </span>
-                    <select
-                      className="gc-input"
-                      value={frequency}
-                      onChange={(event) =>
-                        setFrequency(event.target.value as RecurrenceFrequency)
-                      }
-                      aria-label="Frequência da recorrência"
-                    >
-                      {(Object.keys(FREQUENCY_LABELS) as RecurrenceFrequency[]).map(
-                        (option) => (
-                          <option key={option} value={option}>
-                            {FREQUENCY_LABELS[option]}
-                          </option>
-                        ),
-                      )}
-                    </select>
+                    <OptionPicker label="Frequência da recorrência" value={frequency} onChange={(value) => setFrequency(value as RecurrenceFrequency)} groups={[{ options: (Object.keys(FREQUENCY_LABELS) as RecurrenceFrequency[]).map((option) => ({ value: option, label: FREQUENCY_LABELS[option] })) }]} />
                   </label>
                   <label className="block">
                     <span className="mb-1 block text-sm font-medium">
@@ -1694,47 +1563,9 @@ export function TransactionsScreen({
           />
         </label>
         <div className="grid grid-cols-3 gap-2">
-          <select
-            className="gc-input px-2 text-sm"
-            value={typeFilter}
-            onChange={(event) =>
-              setTypeFilter(event.target.value as 'all' | TransactionType)
-            }
-            aria-label="Filtrar por tipo"
-          >
-            <option value="all">Todos</option>
-            <option value="expense">Despesas</option>
-            <option value="income">Receitas</option>
-            <option value="transfer">Transferências</option>
-          </select>
-          <select
-            className="gc-input px-2 text-sm"
-            value={accountFilter}
-            onChange={(event) => setAccountFilter(event.target.value)}
-            aria-label="Filtrar por conta"
-          >
-            <option value="">Conta: todas</option>
-            {data.accounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {accountDisplayName(account)}
-              </option>
-            ))}
-          </select>
-          <select
-            className="gc-input px-2 text-sm"
-            value={categoryFilter}
-            onChange={(event) => setCategoryFilter(event.target.value)}
-            aria-label="Filtrar por categoria"
-          >
-            <option value="">Categoria: todas</option>
-            {data.categories
-              .filter((category) => !category.archived)
-              .map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-          </select>
+          <OptionPicker compact label="Filtrar por tipo" value={typeFilter} onChange={(value) => setTypeFilter(value as 'all' | TransactionType)} groups={[{ options: [{ value: 'all', label: 'Todos' }, { value: 'expense', label: 'Despesas' }, { value: 'income', label: 'Receitas' }, { value: 'transfer', label: 'Transferências' }] }]} />
+          <OptionPicker compact label="Filtrar por conta" value={accountFilter} onChange={setAccountFilter} groups={[{ options: [{ value: '', label: 'Conta: todas' }, ...data.accounts.map((account) => ({ value: account.id, label: accountDisplayName(account), color: account.color }))] }]} />
+          <CategoryPicker compact profileId={profile.id} categories={data.categories} value={categoryFilter} onChange={setCategoryFilter} label="Filtrar por categoria" emptyOption="Categoria: todas" onCreated={onChanged} />
         </div>
         {hasFilters && (
           <button

@@ -139,10 +139,8 @@ describe('tela de recorrências e metas', () => {
     })
     expect(screen.getByText(/3x de/)).toBeTruthy()
     // Escolhe a primeira categoria de despesa.
-    const categoryButtons = screen
-      .getAllByRole('button')
-      .filter((button) => button.getAttribute('aria-pressed') === 'false')
-    fireEvent.click(categoryButtons[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Categoria' }))
+    fireEvent.click(screen.getByRole('button', { name: /Moradia/ }))
     fireEvent.click(screen.getByRole('button', { name: /Salvar 3 parcelas/ }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     const series = (await listTransactions(profile.id)).filter(

@@ -146,11 +146,8 @@ describe('tela de importação', () => {
     expect(screen.queryByText('PIX NUBANK EXEMPLO')).toBeNull()
 
     // Trocar a conta no seletor troca a fila e o contador.
-    fireEvent.change(
-      screen.getByRole('combobox', { name: /Conta de destino/ }),
-      {
-      target: { value: nubank.id },
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Conta de destino' }))
+    fireEvent.click(screen.getByRole('button', { name: /Nubank Exemplo \(Conta corrente\)/ }))
     await waitFor(() =>
       expect(
         screen.getByText(/A revisar — Nubank Exemplo \(Conta corrente\) \(1\)/),
@@ -201,9 +198,9 @@ describe('tela de importação', () => {
     )
 
     // Recolhida: descrição curta, detalhamento completo fora da tela.
-    const toggle = await screen.findByRole('button', {
+    const toggle = (await screen.findAllByRole('button', {
       name: /Transferência enviada pelo Pix/,
-    })
+    })).find((button) => button.hasAttribute('aria-expanded'))!
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText(full)).toBeNull()
     expect(screen.getByText('ver detalhes')).toBeTruthy()
@@ -221,7 +218,7 @@ describe('tela de importação', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText(full)).toBeNull()
     expect(
-      screen.getByRole('combobox', { name: /Categoria de/ }),
+      screen.getByRole('button', { name: /Categoria de/ }),
     ).toBeTruthy()
     expect(
       screen.getByRole('button', { name: 'Aplicar categoria' }),
@@ -294,21 +291,23 @@ describe('tela de importação', () => {
       />,
     )
     // Seletor de destino distingue as homônimas pelo tipo.
+    fireEvent.click(screen.getByRole('button', { name: 'Conta de destino' }))
     expect(
-      screen.getByRole('option', { name: 'Ailos Exemplo (Conta corrente)' }),
+      screen.getByRole('button', { name: /Ailos Exemplo \(Conta corrente\)/ }),
     ).toBeTruthy()
     expect(
-      screen.getByRole('option', { name: 'Ailos Exemplo (Cartão de crédito)' }),
+      screen.getByRole('button', { name: /Ailos Exemplo \(Cartão de crédito\)/ }),
     ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar' }))
     // Fila a revisar também diz de qual das duas é.
     await waitFor(() =>
       expect(
         screen.getByText(/A revisar — Ailos Exemplo \(Conta corrente\) \(0\)/),
       ).toBeTruthy(),
     )
-    fireEvent.change(
-      screen.getByRole('combobox', { name: /Conta de destino/ }),
-      { target: { value: card.id } },
+    fireEvent.click(screen.getByRole('button', { name: 'Conta de destino' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /Ailos Exemplo \(Cartão de crédito\)/ }),
     )
     await waitFor(() =>
       expect(

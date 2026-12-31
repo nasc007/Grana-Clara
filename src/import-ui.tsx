@@ -36,6 +36,7 @@ import {
   type PreviewLine,
 } from './application/imports'
 import type { FinanceData } from './finance-ui'
+import { CategoryPicker, OptionPicker } from './picker-ui'
 
 function signedBRL(type: 'income' | 'expense', cents: number): string {
   return `${type === 'income' ? '+' : '−'} ${formatBRL(cents)}`
@@ -346,23 +347,7 @@ export function ImportScreen({
               <span className="mb-1 block text-sm font-medium">
                 Conta de destino
               </span>
-              <select
-                className="gc-input"
-                value={accountId}
-                onChange={(event) => {
-                  setAccountId(event.target.value)
-                  setPreview(null)
-                  setCleanup(null)
-                  setCleanupSelected(new Set())
-                  setCleanupConfirm(false)
-                }}
-              >
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {accountDisplayName(account)}
-                  </option>
-                ))}
-              </select>
+              <OptionPicker label="Conta de destino" value={accountId} groups={[{ options: accounts.map((account) => ({ value: account.id, label: accountDisplayName(account), color: account.color })) }]} onChange={(value) => { setAccountId(value); setPreview(null); setCleanup(null); setCleanupSelected(new Set()); setCleanupConfirm(false) }} />
             </label>
             {selectedAccount?.type === 'credit_card' && (
               <p className="mt-2 text-sm" style={{ color: 'var(--gc-muted)' }}>
@@ -503,6 +488,8 @@ export function ImportScreen({
             lines={preview.lines}
             filter="new"
             categories={data.categories}
+            profileId={profile.id}
+            onCreated={onChanged}
             onPatch={patchLine}
           />
           <PreviewGroup
@@ -510,6 +497,8 @@ export function ImportScreen({
             lines={preview.lines}
             filter="doubtful"
             categories={data.categories}
+            profileId={profile.id}
+            onCreated={onChanged}
             onPatch={patchLine}
           />
           {preview.duplicateCount > 0 && (
@@ -829,12 +818,16 @@ function PreviewGroup({
   lines,
   filter,
   categories,
+  profileId,
+  onCreated,
   onPatch,
 }: {
   title: string
   lines: PreviewLine[]
   filter: 'new' | 'doubtful'
   categories: FinanceData['categories']
+  profileId: string
+  onCreated: () => Promise<void>
   onPatch: (index: number, patch: Partial<PreviewLine>) => void
 }) {
   const items = lines
@@ -847,9 +840,6 @@ function PreviewGroup({
       <ul className="mt-2 space-y-2">
         {items.map(({ line: item, index }) => {
           const kind = item.line.type
-          const options = categories.filter(
-            (category) => !category.archived && category.kind === kind,
-          )
           return (
             <li
               key={index}
@@ -924,23 +914,7 @@ function PreviewGroup({
               )}
               {!item.line.cardPayment &&
                 (filter === 'new' || item.doubtfulAction === 'import') && (
-                <select
-                  className="gc-input mt-2"
-                  aria-label="Categoria"
-                  value={item.categoryId ?? ''}
-                  onChange={(event) =>
-                    onPatch(index, {
-                      categoryId: event.target.value || undefined,
-                    })
-                  }
-                >
-                  <option value="">A revisar (sem categoria)</option>
-                  {options.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="mt-2"><CategoryPicker profileId={profileId} categories={categories} kind={kind} value={item.categoryId ?? ''} emptyOption="A revisar (sem categoria)" onCreated={onCreated} onChange={(value) => onPatch(index, { categoryId: value || undefined })} /></div>
               )}
             </li>
           )
@@ -1013,9 +987,6 @@ function ReviewQueue({
       <ul className="mt-3 space-y-3">
         {queue.map((tx) => {
           const kind = tx.type === 'income' ? 'income' : 'expense'
-          const options = categories.filter(
-            (category) => !category.archived && category.kind === kind,
-          )
           return (
             <li
               key={tx.id}
@@ -1036,24 +1007,7 @@ function ReviewQueue({
                   {signedBRL(kind, tx.amountCents)}
                 </span>
               </div>
-              <select
-                className="gc-input mt-2"
-                aria-label={`Categoria de ${tx.description}`}
-                value={choices[tx.id] ?? ''}
-                onChange={(event) =>
-                  setChoices((current) => ({
-                    ...current,
-                    [tx.id]: event.target.value,
-                  }))
-                }
-              >
-                <option value="">Escolha a categoria…</option>
-                {options.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
+              <div className="mt-2"><CategoryPicker profileId={profile.id} categories={categories} kind={kind} value={choices[tx.id] ?? ''} label={`Categoria de ${tx.description}`} onCreated={onDone} onChange={(value) => setChoices((current) => ({ ...current, [tx.id]: value }))} /></div>
               <label className="mt-2 flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"

@@ -298,10 +298,8 @@ describe('relatórios com recortes', () => {
   it('padrão Todos e recorte cartão filtra totais e fica lembrado', () => {
     const first = renderReports()
     expect(screen.getByText('Recorte: Todos')).toBeTruthy()
-    const select = screen.getByLabelText(
-      'Recorte do relatório',
-    ) as HTMLSelectElement
-    fireEvent.change(select, { target: { value: 'card' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Recorte do relatório' }))
+    fireEvent.click(screen.getByRole('button', { name: /Gastos com cartão/ }))
     expect(screen.getByText('Recorte: Gastos com cartão')).toBeTruthy()
     // Só a despesa do cartão: resultado negativo dela, sem o salário.
     expect(screen.getAllByText(/-R\$\s*687,00/).length).toBeGreaterThan(0)
@@ -320,14 +318,11 @@ describe('relatórios com recortes', () => {
 
   it('recorte por categoria e recorte vazio honesto', () => {
     renderReports()
-    const select = screen.getByLabelText(
-      'Recorte do relatório',
-    ) as HTMLSelectElement
-    fireEvent.change(select, {
-      target: { value: 'category:cat-alimentacao' },
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Recorte do relatório' }))
+    fireEvent.click(screen.getByRole('button', { name: /Alimentação/ }))
     expect(screen.getByText('Recorte: Categoria: Alimentação')).toBeTruthy()
-    fireEvent.change(select, { target: { value: 'pending' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Recorte do relatório' }))
+    fireEvent.click(screen.getByRole('button', { name: /Pendentes/ }))
     expect(screen.getByText('Nada neste recorte e período')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Ver todos' }))
     expect(screen.getByText('Recorte: Todos')).toBeTruthy()

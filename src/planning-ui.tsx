@@ -41,6 +41,7 @@ import {
 } from './application/planning'
 import { Field, Sheet, moneyClass, type FinanceData } from './finance-ui'
 import { MoneyInput } from './money-ui'
+import { CategoryPicker, OptionPicker } from './picker-ui'
 
 // ------------------------------------------------------------ recorrências
 
@@ -77,11 +78,6 @@ function RecurrenceFormSheet({
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const categories = data.categories.filter(
-    (category) =>
-      !category.archived &&
-      category.kind === (type === 'income' ? 'income' : 'expense'),
-  )
 
   async function submit() {
     const amountCents = parseMoneyToCents(amount)
@@ -184,52 +180,15 @@ function RecurrenceFormSheet({
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Conta">
-            <select
-              className="gc-input"
-              value={accountId}
-              onChange={(event) => setAccountId(event.target.value)}
-            >
-              <option value="">Escolha…</option>
-              {activeAccounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {accountDisplayName(account)}
-                </option>
-              ))}
-            </select>
+            <OptionPicker label="Conta" value={accountId} onChange={setAccountId} groups={[{ options: [{ value: '', label: 'Escolha…' }, ...activeAccounts.map((account) => ({ value: account.id, label: accountDisplayName(account), color: account.color }))] }]} />
           </Field>
           <Field label="Categoria">
-            <select
-              className="gc-input"
-              value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              <option value="">Escolha…</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
+            <CategoryPicker profileId={profile.id} categories={data.categories} kind={type} value={categoryId} onChange={setCategoryId} onCreated={onSaved} />
           </Field>
         </div>
         <div className="grid grid-cols-3 gap-3">
           <Field label="Repete">
-            <select
-              className="gc-input"
-              value={frequency}
-              onChange={(event) =>
-                setFrequency(event.target.value as RecurrenceFrequency)
-              }
-              aria-label="Frequência"
-            >
-              {(Object.keys(FREQUENCY_LABELS) as RecurrenceFrequency[]).map(
-                (option) => (
-                  <option key={option} value={option}>
-                    {FREQUENCY_LABELS[option]}
-                  </option>
-                ),
-              )}
-            </select>
+            <OptionPicker label="Frequência" value={frequency} onChange={(value) => setFrequency(value as RecurrenceFrequency)} groups={[{ options: (Object.keys(FREQUENCY_LABELS) as RecurrenceFrequency[]).map((option) => ({ value: option, label: FREQUENCY_LABELS[option] })) }]} />
           </Field>
           <Field label="Começa em">
             <input
@@ -549,18 +508,7 @@ function GoalFormSheet({
           label="Conta vinculada (opcional)"
           hint="Onde o dinheiro da meta fica guardado. Com conta vinculada, cada aporte vira uma transferência para ela — não conta como gasto nem receita. Sem conta vinculada, o aporte é só registro de progresso."
         >
-          <select
-            className="gc-input"
-            value={accountId}
-            onChange={(event) => setAccountId(event.target.value)}
-          >
-            <option value="">Sem conta vinculada</option>
-            {activeAccounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {accountDisplayName(account)}
-              </option>
-            ))}
-          </select>
+          <OptionPicker label="Conta vinculada" value={accountId} onChange={setAccountId} groups={[{ options: [{ value: '', label: 'Sem conta vinculada' }, ...activeAccounts.map((account) => ({ value: account.id, label: accountDisplayName(account), color: account.color }))] }]} />
         </Field>
         <Field label="Cor">
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Cor da meta">
@@ -668,18 +616,7 @@ function ContributionSheet({
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Sai de">
-            <select
-              className="gc-input"
-              value={sourceId}
-              onChange={(event) => setSourceId(event.target.value)}
-            >
-              <option value="">Só registrar</option>
-              {activeAccounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {accountDisplayName(account)}
-                </option>
-              ))}
-            </select>
+            <OptionPicker label="Sai de" value={sourceId} onChange={setSourceId} groups={[{ options: [{ value: '', label: 'Só registrar' }, ...activeAccounts.map((account) => ({ value: account.id, label: accountDisplayName(account), color: account.color }))] }]} />
           </Field>
           <Field label="Data">
             <input

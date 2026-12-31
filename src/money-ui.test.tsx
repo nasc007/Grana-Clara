@@ -233,10 +233,8 @@ describe('máscara monetária ao digitar', () => {
     const amount = screen.getByLabelText('Valor em reais') as HTMLInputElement
     typeDigits(amount, '4590')
     expect(amount.value).toBe('45,90')
-    const categoryButtons = screen
-      .getAllByRole('button')
-      .filter((button) => button.getAttribute('aria-pressed') === 'false')
-    fireEvent.click(categoryButtons[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Categoria' }))
+    fireEvent.click(screen.getByRole('button', { name: /Moradia/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Salvar lançamento' }))
     await waitFor(async () => {
       expect(await listTransactions(profile.id)).toHaveLength(1)
